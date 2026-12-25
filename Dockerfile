@@ -1,3 +1,12 @@
+FROM node:22-alpine AS web-builder
+
+WORKDIR /src/web
+RUN npm install -g pnpm@12.5.1 --no-audit --no-fund
+COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile
+COPY web ./
+RUN pnpm build:server
+
 FROM golang:1.26-alpine AS builder
 
 WORKDIR /src
@@ -14,9 +23,10 @@ COPY cmd ./cmd
 COPY internal ./internal
 COPY pkg ./pkg
 COPY web ./web
+COPY --from=web-builder /src/web/dist ./web/dist
 
 # 加上了 --mount=type=cache，让 GOCACHE 在 CI 每次构建时得以持久化复用。
-# web/dist 由 web/ 前端工程执行 pnpm build:server 生成，并通过 go:embed 内嵌进二进制。
+# 前端 dist 已在前面的 web-builder 阶段通过 pnpm build:server 生成，并通过 go:embed 内嵌进二进制。
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/webserver cmd/web/main.go

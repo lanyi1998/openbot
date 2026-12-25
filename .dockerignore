@@ -1,6 +1,7 @@
 .git
 node_modules
 web/node_modules
+web/dist
 .pnpm-store
 web/static
 web/assets/sitemap.xml
