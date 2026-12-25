@@ -1,0 +1,65 @@
+ARG OPENBOT_RUNTIME_VERSION=1.0.3
+FROM golang:1.26-alpine AS builder
+WORKDIR /src
+COPY go.mod go.sum ./
+COPY cmd/bot-runtime ./cmd/bot-runtime
+COPY internal/skills ./internal/skills
+COPY internal/workspace ./internal/workspace
+COPY internal/localfiles ./internal/localfiles
+COPY internal/mcpclient ./internal/mcpclient
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/openbot-runtime ./cmd/bot-runtime
+
+FROM python:3.10-slim-trixie
+ARG TARGETARCH
+COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /uvx /usr/local/bin/
+COPY --from=node:22-trixie-slim /usr/local/bin/node /usr/local/bin/node
+COPY --from=node:22-trixie-slim /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        bash ca-certificates chromium curl ffmpeg file fonts-noto-cjk fonts-noto-color-emoji git \
+        imagemagick jq libatomic1 libstdc++6 pandoc ripgrep tar unzip zip \
+    && rm -rf /var/lib/apt/lists/* \
+    && ln -s node /usr/local/bin/nodejs \
+    && ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
+    && case "$TARGETARCH" in \
+       arm64) asset=agent-browser-linux-arm64; checksum=dfb777dc8730ed24ddbb9f832265307d3027c302660a04bd6c83f60fc7dc78c3 ;; \
+       amd64) asset=agent-browser-linux-x64; checksum=02a8212b11c45807eea77cee4dd3cd394f5b7574106d3b7f9d289fc23b934603 ;; \
+       *) exit 1 ;; esac \
+    && curl --fail --location --silent --show-error "https://github.com/vercel-labs/agent-browser/releases/download/v0.45.1/$asset" -o /usr/local/bin/agent-browser \
+    && echo "$checksum  /usr/local/bin/agent-browser" | sha256sum -c - \
+    && chmod 0755 /usr/local/bin/agent-browser \
+    && python --version && uv --version && node --version && npm --version && pandoc --version && chromium --version \
+    && groupadd --gid 10001 bot && useradd --uid 10001 --gid 10001 --create-home --shell /bin/bash bot \
+    && mkdir -p /skills/shared /skills/private /workspace/shared /workspace/private /workspace/deliverables /opt/openbot/deps \
+    && touch /skills/shared/.keep /skills/private/.keep /workspace/shared/.keep /workspace/private/.keep /workspace/deliverables/.keep \
+    && chown -R 10001:10001 /skills /workspace /opt/openbot/deps
+COPY --from=builder /out/openbot-runtime /usr/local/bin/openbot-runtime
+ARG OPENBOT_RUNTIME_VERSION
+LABEL org.opencontainers.image.version=$OPENBOT_RUNTIME_VERSION
+ENV OPENBOT_DEPS=/opt/openbot/deps \
+    HOME=/opt/openbot/deps/home \
+    PIP_TARGET=/opt/openbot/deps/python \
+    PYTHONPATH=/opt/openbot/deps/python \
+    UV_TARGET=/opt/openbot/deps/python \
+    UV_CACHE_DIR=/tmp/uv-cache \
+    PIP_CACHE_DIR=/tmp/pip-cache \
+    NPM_CONFIG_PREFIX=/opt/openbot/deps/node \
+    NPM_CONFIG_CACHE=/tmp/npm-cache \
+    NODE_PATH=/opt/openbot/deps/node/lib/node_modules \
+    GOPATH=/opt/openbot/deps/go \
+    GOMODCACHE=/opt/openbot/deps/go/pkg/mod \
+    GOBIN=/opt/openbot/deps/go/bin \
+    GOCACHE=/tmp/go-cache \
+    CARGO_HOME=/opt/openbot/deps/cargo \
+    RUSTUP_HOME=/opt/openbot/deps/rustup \
+    GEM_HOME=/opt/openbot/deps/gems \
+    GEM_PATH=/opt/openbot/deps/gems \
+    COMPOSER_HOME=/opt/openbot/deps/composer \
+    PATH=/opt/openbot/deps/python/bin:/opt/openbot/deps/node/bin:/opt/openbot/deps/go/bin:/opt/openbot/deps/cargo/bin:/opt/openbot/deps/bin:${PATH} \
+    AGENT_BROWSER_SOCKET_DIR=/tmp/openbot-browser \
+    AGENT_BROWSER_CONTENT_BOUNDARIES=1 \
+    AGENT_BROWSER_MAX_OUTPUT=12000 \
+    AGENT_BROWSER_MAX_SESSIONS=1
+USER 10001:10001
+ENTRYPOINT ["/usr/local/bin/openbot-runtime"]

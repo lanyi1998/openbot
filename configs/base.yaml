@@ -1,0 +1,26 @@
+server:
+  host: 127.0.0.1
+  port: 8888
+
+cors:
+  allowed_origins: []
+
+database:
+  type: sqlite
+  name: app
+  level: warn
+
+jwt:
+  secret: ""
+  expiration: 2592000
+
+log:
+  level: debug
+
+# Bot runtime uses the host Docker daemon via the control container.
+bot_runtime:
+  control_container: openbot-control
+  image: openbot-runtime:local
+  max_workers: 2
+  max_user_workers: 4
+  memory_mb: 1024

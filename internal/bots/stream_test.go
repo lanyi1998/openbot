@@ -1,0 +1,130 @@
+package bots
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"project/internal/llm"
+)
+
+type progressiveModel struct {
+	t     *testing.T
+	sub   *StreamSubscription
+	calls int
+}
+
+func (m *progressiveModel) Complete(context.Context, []llm.Message, int) (string, llm.Usage, error) {
+	return "", llm.Usage{}, errors.New("unexpected completion")
+}
+
+func (m *progressiveModel) Chat(context.Context, []llm.Message, []llm.Tool, int) (llm.Message, llm.Usage, error) {
+	return llm.Message{}, llm.Usage{}, errors.New("unexpected non-streaming reply")
+}
+
+func (m *progressiveModel) ChatStream(_ context.Context, _ []llm.Message, _ []llm.Tool, _ int, onDelta func(string)) (llm.Message, llm.Usage, error) {
+	m.calls++
+	usage := llm.Usage{Input: 1, Output: 1}
+	checkText := func(want string) {
+		m.t.Helper()
+		text, done, _ := m.sub.Snapshot()
+		if done || text != want {
+			m.t.Fatalf("stream text = %q, done = %t; want %q", text, done, want)
+		}
+	}
+	switch m.calls {
+	case 1:
+		onDelta("I'll check ")
+		onDelta("the details.")
+		checkText("I'll check the details.")
+		var call llm.ToolCall
+		call.ID, call.Type = "stream-tool", "function"
+		call.Function.Name = "save_memory"
+		call.Function.Arguments = `{"topic":"format","content":"Concise replies"}`
+		return llm.Message{Role: "assistant", Content: "I'll check the details.", ToolCalls: []llm.ToolCall{call}}, usage, nil
+	case 2:
+		checkText("I'll check the details.")
+		onDelta("Working on it.")
+		return llm.Message{}, usage, llm.MarkRetryable(errors.New("interrupted stream"))
+	case 3:
+		checkText("I'll check the details.\n\nWorking on it.")
+		onDelta("Done.")
+		return llm.Message{Role: "assistant", Content: "Done."}, usage, nil
+	default:
+		m.t.Fatal("unexpected extra model request")
+		return llm.Message{}, llm.Usage{}, nil
+	}
+}
+
+func TestReplyRetainsTextAcrossToolsAndRetries(t *testing.T) {
+	store := testStore(t)
+	bot, err := store.Create(10, BotForm{Name: "Progress Bot"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := store.Enqueue(10, bot.ID, "Please check")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.DB.Model(&run).Update("status", Running).Error; err != nil {
+		t.Fatal(err)
+	}
+	model := &progressiveModel{t: t}
+	scheduler := NewScheduler(store, model, nil, 1)
+	model.sub = scheduler.Subscribe(run.ID)
+	defer model.sub.Close()
+	reply, usage, err := scheduler.reply(context.Background(), run, []llm.Message{{Role: "user", Content: "Please check"}})
+	want := "I'll check the details.\n\nWorking on it.\n\nDone."
+	if err != nil || reply != want || model.calls != 3 || usage.Output != 3 {
+		t.Fatalf("reply %q, usage %+v, calls %d, err %v", reply, usage, model.calls, err)
+	}
+	if err := scheduler.finish(run, reply, usage); err != nil {
+		t.Fatal(err)
+	}
+	text, done, status := model.sub.Snapshot()
+	if text != want || !done || status != Completed {
+		t.Fatalf("final stream %q, %t, %s", text, done, status)
+	}
+	messages, err := store.Timeline(run.UserID, run.BotID, 0)
+	if err != nil || len(messages) != 2 || messages[1].Content != want {
+		t.Fatalf("persisted messages: %+v, %v", messages, err)
+	}
+}
+
+func TestTerminalRunPreservesVisibleText(t *testing.T) {
+	for _, status := range []string{Failed, Cancelled} {
+		t.Run(status, func(t *testing.T) {
+			store := testStore(t)
+			bot, err := store.Create(10, BotForm{Name: "Progress Bot"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			run, err := store.Enqueue(10, bot.ID, "Please check")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := store.DB.Model(&run).Update("status", Running).Error; err != nil {
+				t.Fatal(err)
+			}
+			scheduler := NewScheduler(store, nil, nil, 1)
+			sub := scheduler.Subscribe(run.ID)
+			defer sub.Close()
+			write := scheduler.Streams.Writer(run.ID)
+			write("Visible progress")
+			if status == Failed {
+				scheduler.failWithUsage(run, "LLM request failed", "Model request", llm.ErrUnavailable, llm.Usage{})
+			} else if err := scheduler.Cancel(run.UserID, run.BotID, run.ID); err != nil {
+				t.Fatal(err)
+			}
+			write("late delta")
+			text, done, streamStatus := sub.Snapshot()
+			if text != "Visible progress" || !done || streamStatus != status {
+				t.Fatalf("terminal stream %q, %t, %s", text, done, streamStatus)
+			}
+			messages, err := store.Timeline(run.UserID, run.BotID, 0)
+			if err != nil || len(messages) < 2 || messages[1].Role != "assistant" || messages[1].Content != text {
+				t.Fatalf("persisted messages: %+v, %v", messages, err)
+			}
+		})
+	}
+}

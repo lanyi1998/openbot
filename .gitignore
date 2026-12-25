@@ -1,0 +1,60 @@
+# Binaries
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# Go build
+/bin/
+/build/
+/dist/
+
+# Vendor
+/vendor/
+node_modules/
+.pnpm-store/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Environment
+.env
+.env.local
+/configs/dev.yaml
+/configs/prod.yaml
+
+# Logs
+*.log
+
+# Test coverage
+coverage.out
+
+# Build artifacts
+/web/dist/
+*.tar.gz
+*.zip
+.idea
+.claude
+/data
+
+# Agent 技能文件（由技能安装工具生成）
+.agents/
+skills-lock.json
+
+# Runtime shared Skill data
+/skills/shared/
+
+
+# 编译产物
+/openbot

@@ -1,0 +1,17 @@
+.git
+node_modules
+web/node_modules
+.pnpm-store
+web/static
+web/assets/sitemap.xml
+.env
+.env.*
+data
+logs
+*.log
+
+**/.env
+**/.env.*
+configs/dev.yaml
+configs/prod.yaml
+skills/shared
