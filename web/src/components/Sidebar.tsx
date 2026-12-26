@@ -105,12 +105,12 @@ export default function Sidebar({ open, onClose, onCreate, onCreateGroup, onWork
           {!filtered.length && !filteredGroups.length && <p className="px-3 py-8 text-center text-sm text-base-content/55">{t("没有找到相关会话")}</p>}
         </nav>
         <div className="sidebar-footer">
-          <LanguageToggle className="mb-2 w-full justify-between" />
           <div className="flex items-center justify-between gap-2">
-            <button className="workspace-profile flex min-w-0 items-center gap-2 rounded-full text-left" onClick={onWorkspace} aria-label={t("个人设置")}>
+            <button className="workspace-profile flex min-w-0 flex-1 items-center gap-2 rounded-full text-left" onClick={onWorkspace} aria-label={t("个人设置")}>
               <span className="avatar avatar-placeholder shrink-0"><span className="workspace-avatar grid place-items-center rounded-full text-[13px] font-medium">{initials}</span></span>
               <span className="min-w-0 truncate text-[14px] font-medium">{displayName}</span>
             </button>
+            <LanguageToggle />
             <button className="btn btn-circle sidebar-action shrink-0" onClick={onWorkspace} title={t("个人设置")} aria-label={t("打开个人设置")}><Settings2 size={18} strokeWidth={1.9} /></button>
           </div>
         </div>

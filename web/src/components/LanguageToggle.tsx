@@ -1,20 +1,18 @@
-import { ChevronDown, Globe } from 'lucide-react'
-import { availableLocales, currentLocale, setLocale } from '../lib/i18n'
+import { Globe } from 'lucide-react'
+import { availableLocales, currentLocale, setLocale, t } from '../lib/i18n'
 
-export default function LanguageToggle({ className = '' }: { className?: string }) {
+export default function LanguageToggle() {
   return (
-    <label className={`relative inline-flex h-8 items-center gap-1.5 rounded-xl border border-base-300 bg-base-100 pl-2 pr-7 text-base-content/65 ${className}`}>
+    <label className="relative inline-flex size-8 shrink-0 items-center justify-center rounded-full text-base-content/50 hover:bg-base-content/5 hover:text-base-content focus-within:outline-2" title={t("切换语言")}>
       <Globe size={14} strokeWidth={1.8} className="shrink-0" />
       <select
-        className="h-full min-h-0 w-auto min-w-0 flex-1 cursor-pointer appearance-none border-0 bg-transparent py-0 pl-0 pr-0 text-xs font-medium shadow-none outline-none"
-        style={{ backgroundImage: 'none' }}
+        className="absolute inset-0 size-full cursor-pointer opacity-0"
         value={currentLocale()}
-        aria-label="Language"
+        aria-label={t("切换语言")}
         onChange={(event) => setLocale(event.target.value)}
       >
         {availableLocales().map(({ code, label }) => <option key={code} value={code}>{label}</option>)}
       </select>
-      <ChevronDown size={12} strokeWidth={2} className="pointer-events-none absolute right-2 text-base-content/45" />
     </label>
   )
 }

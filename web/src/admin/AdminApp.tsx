@@ -130,7 +130,6 @@ function Shell() {
           ))}
         </nav>
         <div className="border-t border-[#e8e6e3] p-3">
-          <LanguageToggle className="mb-2 w-full justify-between" />
           <div className="flex items-center justify-between gap-2 rounded-xl px-3 py-2">
             <div className="flex min-w-0 items-center gap-2.5">
               <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[#e8e4df] text-xs font-semibold text-[#6b5a4a]">
@@ -142,6 +141,7 @@ function Shell() {
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-0.5">
+              <LanguageToggle />
               <button type="button" className="btn btn-circle btn-ghost btn-sm text-base-content/50 hover:text-base-content" title={t("修改密码")} aria-label={t("修改密码")} onClick={() => setPwdOpen(true)}>
                 <KeyRound size={15} strokeWidth={1.8} />
               </button>
