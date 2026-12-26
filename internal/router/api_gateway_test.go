@@ -102,10 +102,10 @@ func TestAPIGateway(t *testing.T) {
 			if tc.name == "redirect" {
 				expected = 502
 			}
-			if call("wrong") != 401 || call(row.Placeholder) != expected {
+			if call("wrong") != 401 || call("{KEY}") != expected || call(row.Placeholder) != expected {
 				t.Fatal("unexpected gateway status")
 			}
-			if adminRequest(t, r, "DELETE", admin+"/"+row.ID, nil).Code != 200 || call(row.Placeholder) != 401 {
+			if adminRequest(t, r, "DELETE", admin+"/"+row.ID, nil).Code != 200 || call("{KEY}") != 401 {
 				t.Fatal("delete failed")
 			}
 		})
@@ -184,18 +184,18 @@ func TestGatewaySharedSkillGeneration(t *testing.T) {
 		}
 		system := payload.Messages[0]
 		if payload.Messages[1].Content == "普通 Skill 生成测试" {
-			if strings.Contains(system.Content, "/internal/apis/") || strings.Contains(system.Content, "OPENBOT_API_KEY") {
+			if strings.Contains(system.Content, "/internal/apis/") || strings.Contains(system.Content, "{KEY}") {
 				t.Fatal("gateway instructions leaked into regular Skill generation")
 			}
 			rec := httptest.NewRecorder()
 			io.WriteString(rec, `{"choices":[{"message":{"role":"assistant","content":"---\nname: regular-test\n---\nDraft"}}]}`)
 			return rec.Result(), nil
 		}
-		if system.Role != "system" || !strings.Contains(system.Content, "/internal/apis/"+row.ID+"/v1/find") || strings.Contains(system.Content, "upstream-private-key") || strings.Contains(system.Content, row.Placeholder) {
+		if system.Role != "system" || !strings.Contains(system.Content, "{KEY}") || !strings.Contains(system.Content, "/internal/apis/"+row.ID+"/v1/find") || strings.Contains(system.Content, "upstream-private-key") || strings.Contains(system.Content, row.Placeholder) {
 			t.Fatal("unexpected gateway prompt")
 		}
 		rec := httptest.NewRecorder()
-		content := "---\nname: find-articles\ndescription: 搜索文章\n---\ncurl -H 'X-API-Key: OPENBOT_API_KEY' http://openbot-control:0/api/v1/internal/apis/" + row.ID + "/v1/find"
+		content := "---\nname: find-articles\ndescription: 搜索文章\n---\ncurl -H 'X-API-Key: {KEY}' http://openbot-control:0/api/v1/internal/apis/" + row.ID + "/v1/find"
 		json.NewEncoder(rec).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"role": "assistant", "content": content}}}})
 		return rec.Result(), nil
 	})
@@ -214,7 +214,7 @@ func TestGatewaySharedSkillGeneration(t *testing.T) {
 		t.Fatalf("generate: %d", code)
 	}
 	content, err := store.Read("find-articles", skills.MaxContent)
-	if err != nil || !strings.Contains(content, row.Placeholder) || strings.Contains(content, "OPENBOT_API_KEY") {
+	if err != nil || strings.Contains(content, row.Placeholder) || !strings.Contains(content, "{KEY}") {
 		t.Fatal("missing gateway credential", err)
 	}
 	if err := store.Save("find-articles", "edited"); err != nil {

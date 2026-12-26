@@ -21,6 +21,8 @@ import (
 	"github.com/google/uuid"
 )
 
+const gatewayMarker = "{KEY}"
+
 func gatewayBaseURL() string {
 	return bots.ControlURL(config.GlobalConfig.Server.Port, "/api/v1/internal/apis")
 }
@@ -138,8 +140,9 @@ func (ct *Ctx) BotAPI(c *gin.Context) {
 		c.Status(400)
 		return
 	}
-	token := row.Placeholder
-	if token == "" || row.Host == "" {
+	// Older Skills used a per-API UUID as the marker.
+	legacy := row.Placeholder
+	if legacy == "" || row.Host == "" {
 		c.Status(401)
 		return
 	}
@@ -156,8 +159,9 @@ func (ct *Ctx) BotAPI(c *gin.Context) {
 			continue
 		}
 		for _, value := range values {
-			if value == token || value == "Bearer "+token {
-				value = strings.Replace(value, token, key, 1)
+			raw := strings.TrimPrefix(value, "Bearer ")
+			if raw == gatewayMarker || raw == legacy {
+				value = strings.Replace(value, raw, key, 1)
 				found = true
 			} else if name != "Content-Type" && name != "Accept" {
 				continue
@@ -165,7 +169,7 @@ func (ct *Ctx) BotAPI(c *gin.Context) {
 			headers.Add(name, value)
 		}
 	}
-	if replaceParams(query, token, key) {
+	if replaceParams(query, legacy, key) {
 		found = true
 	}
 	media, _, _ := mime.ParseMediaType(c.GetHeader("Content-Type"))
@@ -176,13 +180,14 @@ func (ct *Ctx) BotAPI(c *gin.Context) {
 			c.Status(400)
 			return
 		}
-		if replaceParams(form, token, key) {
+		if replaceParams(form, legacy, key) {
 			found = true
 			body = []byte(form.Encode())
 		}
 	case "application/json":
-		marker, _ := json.Marshal(token)
-		if bytes.Contains(body, marker) {
+		marker, _ := json.Marshal(gatewayMarker)
+		oldMarker, _ := json.Marshal(legacy)
+		if bytes.Contains(body, marker) || bytes.Contains(body, oldMarker) {
 			if !json.Valid(body) {
 				c.Status(400)
 				return
@@ -190,6 +195,7 @@ func (ct *Ctx) BotAPI(c *gin.Context) {
 			encoded, _ := json.Marshal(key)
 			found = true
 			body = bytes.ReplaceAll(body, marker, encoded)
+			body = bytes.ReplaceAll(body, oldMarker, encoded)
 		}
 	}
 	if !found {
@@ -229,14 +235,14 @@ func (ct *Ctx) BotAPI(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	c.Header("Content-Disposition", "attachment")
 	c.Header("X-Content-Type-Options", "nosniff")
-	c.Data(resp.StatusCode, resp.Header.Get("Content-Type"), bytes.ReplaceAll(data, []byte(key), []byte(token)))
+	c.Data(resp.StatusCode, resp.Header.Get("Content-Type"), bytes.ReplaceAll(data, []byte(key), []byte(gatewayMarker)))
 }
 
-func replaceParams(params url.Values, token, key string) bool {
+func replaceParams(params url.Values, legacy, key string) bool {
 	found := false
 	for _, values := range params {
 		for i, value := range values {
-			if value == token {
+			if value == gatewayMarker || value == legacy {
 				values[i] = key
 				found = true
 			}

@@ -116,5 +116,4 @@ export interface GatewayAPI {
   id?: string
   host: string
   key?: string
-  placeholder?: string
 }
