@@ -1,10 +1,50 @@
 import { listSeparator, t } from '../../lib/i18n'
 import { useEffect, useState } from 'react'
-import { Pencil, Plus, Sparkles, Trash2, Upload, X } from 'lucide-react'
+import MarkdownContent from '../../components/MarkdownContent'
+import { Eye, Pencil, Plus, Sparkles, Trash2, Upload, X } from 'lucide-react'
 import { adminApi, type GatewayAPI } from '../api'
 import { useAdminStore } from '../store'
 import type { AdminSkill } from '../types'
 import { Alert, CardHeader, EmptyState, LoadingState, MessageDialog, PageHeader, Panel, Switch, SwitchField, formatDateTime, useAdminLoad } from '../ui'
+
+function SkillPreviewDialog({ token, name, onClose }: { token: string; name: string; onClose: () => void }) {
+  const [content, setContent] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let active = true
+    adminApi.skillGet(token, name).then((data) => {
+      if (active) setContent(data.content)
+    }).catch((err) => {
+      if (active) setError(err instanceof Error ? err.message : t('读取 Skill 失败'))
+    }).finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [token, name])
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/30 p-4 backdrop-blur-[2px]">
+      <section className="my-auto w-full max-w-3xl rounded-2xl border border-base-300/70 bg-base-100 shadow-xl">
+        <div className="flex items-start justify-between gap-3 border-b border-base-300/70 px-6 py-5">
+          <div className="flex items-center gap-3">
+            <span className="grid size-10 place-items-center rounded-xl bg-primary/10 text-primary"><Sparkles size={18} /></span>
+            <div>
+              <h2 className="text-base font-semibold">{t('预览 Skill')}</h2>
+              <p className="mt-0.5 break-all font-mono text-sm text-base-content/55">{name}</p>
+            </div>
+          </div>
+          <button type="button" className="btn btn-circle btn-ghost btn-sm text-base-content/50" onClick={onClose} aria-label={t("关闭")}><X size={18} /></button>
+        </div>
+        <div className="max-h-[70vh] overflow-y-auto px-6 py-5">
+          {loading ? <LoadingState /> : error ? <Alert>{error}</Alert> : <MarkdownContent content={content} />}
+        </div>
+        <div className="flex justify-end gap-2 border-t border-base-300/70 px-6 py-4">
+          <button type="button" className="btn h-10 rounded-xl border-base-300 bg-base-100 px-4 shadow-none hover:bg-base-200" onClick={onClose}>{t("关闭")}</button>
+        </div>
+      </section>
+    </div>
+  )
+}
 
 function SkillDialog({ token, skillName, initial, onClose, onSaved }: { token: string; skillName?: string; initial?: { name: string; content: string }; onClose: () => void; onSaved: (message: string) => void }) {
   const editing = !!skillName
@@ -219,6 +259,7 @@ export default function Skills() {
   const [uploading, setUploading] = useState(false)
   const [generating, setGenerating] = useState(false)
   const [message, setMessage] = useState<{ kind: 'success' | 'error'; message: string } | null>(null)
+  const [preview, setPreview] = useState<string | null>(null)
   const [busyName, setBusyName] = useState<string | null>(null)
 
   async function toggleSkill(skill: AdminSkill, enabled: boolean) {
@@ -302,6 +343,9 @@ export default function Skills() {
                     <td className="whitespace-nowrap px-4 py-4 tabular-nums text-base-content/60">{formatDateTime(skill.updatedAt)}</td>
                     <td className="whitespace-nowrap py-4 pl-4 pr-6 text-right">
                       <div className="flex items-center justify-end gap-1">
+                        <button type="button" className="btn btn-ghost btn-circle btn-sm h-8 w-8 text-base-content/45 hover:bg-base-200 hover:text-base-content" title={t("预览 Skill")} aria-label={t("预览 Skill")} onClick={() => setPreview(skill.name)}>
+                          <Eye size={15} />
+                        </button>
                         <button type="button" className="btn btn-ghost btn-circle btn-sm h-8 w-8 text-base-content/45 hover:bg-base-200 hover:text-base-content" title={t("编辑 Skill")} aria-label={t("编辑 Skill")} onClick={() => setDialog({ skillName: skill.name })}>
                           <Pencil size={15} />
                         </button>
@@ -345,6 +389,7 @@ export default function Skills() {
         />
       )}
       {message && <MessageDialog kind={message.kind} message={message.message} onClose={() => setMessage(null)} />}
+      {preview && <SkillPreviewDialog token={token} name={preview} onClose={() => setPreview(null)} />}
     </>
   )
 }

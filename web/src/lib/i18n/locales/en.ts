@@ -574,6 +574,7 @@ export default {
     "给它一个名字和职责，即可开始对话。": "Give it a name and a role, then start chatting.",
     "编辑 LLM": "Edit LLM",
     "编辑 Skill": "Edit Skill",
+    "预览 Skill": "Preview Skill",
     "编辑 {0}": "Edit {0}",
     "编辑模型": "Edit model",
     "编辑用户": "Edit user",
