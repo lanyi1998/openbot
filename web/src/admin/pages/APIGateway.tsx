@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { Globe, Plus, Sparkles, X } from 'lucide-react'
+import { Copy, Globe, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-react'
 import { GenerateSkillDialog } from './Skills'
+import { copyText } from '../../lib/format'
 import { t } from '../../lib/i18n'
 import { adminApi, type GatewayAPI } from '../api'
 import { useAdminStore } from '../store'
-import { Alert, EmptyState, LoadingState, PageHeader, Panel, useAdminLoad } from '../ui'
+import { Alert, CardHeader, EmptyState, LoadingState, PageHeader, Panel, useAdminLoad } from '../ui'
 
 const blank: GatewayAPI = { host: '' }
 
@@ -20,6 +21,17 @@ export default function APIGateway() {
   function closeForm() {
     setForm(null)
     setFailure('')
+  }
+
+  async function copyAddress(address: string) {
+    setFailure('')
+    setSuccess('')
+    try {
+      await copyText(address)
+      setSuccess(t('网关地址已复制'))
+    } catch {
+      setFailure(t('剪贴板不可用，请手动复制网关地址。'))
+    }
   }
 
   async function change(row: GatewayAPI, remove = false) {
@@ -83,38 +95,75 @@ export default function APIGateway() {
           </div>
         </form>
       </dialog>}
-      {loading && !data && <LoadingState />}
-      {data?.apis.length === 0 && <Panel><EmptyState icon={<Globe size={28} />}>{t('添加 API 后，可在对应地址旁生成 Skill。')}</EmptyState></Panel>}
-      {data?.apis.map(row => <Panel key={row.id}>
-        <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-4">
-          <div className="flex min-w-0 items-center gap-3.5">
-            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-base-200 text-base-content/55"><Globe size={18} /></span>
-            <div className="min-w-0">
-              <h2 className="break-all font-medium">{new URL(row.host).host}</h2>
-              <p className="mt-1 break-all font-mono text-xs text-base-content/55">{row.host}</p>
-            </div>
+      <Panel>
+        <CardHeader
+          title={t('API 列表')}
+          extra={<span className="rounded-full border border-base-300/70 bg-base-200/30 px-3 py-1 text-xs font-medium text-base-content/55">{data?.apis.length ?? 0} {t('个 API')}</span>}
+        />
+        {loading && !data ? <LoadingState /> : !data?.apis.length ? (
+          <EmptyState icon={<Globe size={28} />}>{t('添加 API 后，可在对应地址旁生成 Skill。')}</EmptyState>
+        ) : (
+          <div className="overflow-x-auto border-t border-base-300/70">
+            <table className="w-full min-w-[680px] table-fixed text-sm">
+              <thead>
+                <tr className="whitespace-nowrap border-y border-base-300/70 bg-base-200/30 text-left text-[11px] font-medium uppercase tracking-wider text-base-content/45">
+                  <th scope="col" className="w-[31%] py-3 pl-6 pr-4">{t('地址前缀')}</th>
+                  <th scope="col" className="px-4 py-3">{t('网关地址')}</th>
+                  <th scope="col" className="w-28 px-4 py-3">{t('占位 Key')}</th>
+                  <th scope="col" className="w-40 py-3 pl-4 pr-6 text-right">{t('操作')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-base-300/70">
+                {data.apis.map(row => {
+                  const upstream = new URL(row.host)
+                  const address = data.baseUrl + '/' + row.id + upstream.pathname
+                  return (
+                    <tr key={row.id} className="transition-colors hover:bg-base-200/30">
+                      <td className="py-4 pl-6 pr-4">
+                        <div className="flex items-center gap-3">
+                          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><Globe size={16} strokeWidth={1.8} /></span>
+                          <div className="min-w-0" title={row.host}>
+                            <div className="truncate font-medium">{upstream.host}</div>
+                            <div className="mt-0.5 truncate font-mono text-xs text-base-content/45">{upstream.pathname}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-4 py-4">
+                        <div className="flex items-center gap-2">
+                          <code className="min-w-0 select-all truncate text-xs text-base-content/70" title={address}>{address}</code>
+                          <button type="button" className="btn btn-circle btn-ghost btn-sm h-8 w-8 shrink-0 text-base-content/45 hover:text-base-content" title={t('复制网关地址')} aria-label={t('复制网关地址')} onClick={() => void copyAddress(address)}>
+                            <Copy size={14} />
+                          </button>
+                        </div>
+                      </td>
+                      <td className="px-4 py-4">
+                        <code className="select-all rounded-lg bg-base-200 px-2 py-1 text-xs font-medium text-base-content/70">{'{KEY}'}</code>
+                      </td>
+                      <td className="whitespace-nowrap py-4 pl-4 pr-6 text-right">
+                        <div className="inline-flex items-center gap-1">
+                          <button type="button" className="btn btn-ghost btn-circle btn-sm h-8 w-8 text-base-content/45 hover:bg-base-200 hover:text-base-content" title={t('生成 Skill')} aria-label={t('生成 Skill')} disabled={busy} onClick={() => {
+                            setFailure('')
+                            setSuccess('')
+                            setGateway(row)
+                          }}>
+                            <Sparkles size={15} />
+                          </button>
+                          <button type="button" className="btn btn-ghost btn-circle btn-sm h-8 w-8 text-base-content/45 hover:bg-base-200 hover:text-base-content" title={t('编辑 API')} aria-label={t('编辑 API')} disabled={busy} onClick={() => { setFailure(''); setForm(row) }}>
+                            <Pencil size={15} />
+                          </button>
+                          <button type="button" className="btn btn-ghost btn-circle btn-sm h-8 w-8 text-base-content/40 hover:bg-error/10 hover:text-error" title={t('删除 API')} aria-label={t('删除 API')} disabled={busy} onClick={() => void change(row, true)}>
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button className="btn btn-sm rounded-xl border-base-300 bg-base-100 shadow-none" disabled={busy} onClick={() => {
-              setFailure('')
-              setSuccess('')
-              setGateway(row)
-            }}><Sparkles size={15} />{t('生成 Skill')}</button>
-            <button className="btn btn-sm btn-ghost rounded-xl" disabled={busy} onClick={() => { setFailure(''); setForm(row) }}>{t('编辑')}</button>
-            <button className="btn btn-sm btn-ghost rounded-xl text-error" disabled={busy} onClick={() => void change(row, true)}>{t('删除')}</button>
-          </div>
-        </div>
-        <dl className="flex flex-wrap gap-5 border-t border-base-300/70 bg-base-200/20 px-6 py-4">
-          <div className="min-w-0 flex-1 basis-64">
-            <dt className="mb-1.5 text-xs text-base-content/55">{t('网关地址')}</dt>
-            <dd className="select-all break-all font-mono text-sm">{data.baseUrl}/{row.id}{new URL(row.host).pathname}</dd>
-          </div>
-          <div>
-            <dt className="mb-1.5 text-xs text-base-content/55">{t('占位 Key')}</dt>
-            <dd><code className="select-all rounded-md bg-base-200 px-2 py-1 text-sm">{'{KEY}'}</code></dd>
-          </div>
-        </dl>
-      </Panel>)}
+        )}
+      </Panel>
     </div>
   )
 }
