@@ -12,6 +12,7 @@ import Users from './pages/Users'
 import UserDetail from './pages/UserDetail'
 import LLMSettings from './pages/LLMSettings'
 import MCPServices from './pages/MCPServices'
+import APIGateway from './pages/APIGateway'
 import Skills from './pages/Skills'
 
 const navigation = [
@@ -19,6 +20,7 @@ const navigation = [
   { to: '/users', label: t('用户'), icon: UsersIcon },
   { to: '/llm', label: t('LLM 设置'), icon: Cpu },
   { to: '/mcp', label: t('MCP 服务'), icon: Plug },
+  { to: '/apis', label: t('API 网关'), icon: KeyRound },
   { to: '/skills', label: 'Skills', icon: Sparkles },
 ]
 
@@ -164,6 +166,7 @@ function Shell() {
             <Route path="/users/:id" element={<UserDetail />} />
             <Route path="/llm" element={<LLMSettings />} />
             <Route path="/mcp" element={<MCPServices />} />
+            <Route path="/apis" element={<APIGateway />} />
             <Route path="/skills" element={<Skills />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

@@ -84,6 +84,14 @@ func (s Store) ReadFile(name, path string, limit int64) (string, error) {
 }
 
 func (s Store) Save(name, content string) error {
+	return s.save(name, content, true)
+}
+
+func (s Store) Create(name, content string) error {
+	return s.save(name, content, false)
+}
+
+func (s Store) save(name, content string, overwrite bool) error {
 	if !namePattern.MatchString(name) || strings.TrimSpace(content) == "" || len(content) > MaxContent {
 		return ErrInvalid
 	}
@@ -95,7 +103,15 @@ func (s Store) Save(name, content string) error {
 		return err
 	}
 	defer root.Close()
-	if err := root.MkdirAll(name, 0755); err != nil {
+	if overwrite {
+		err = root.MkdirAll(name, 0755)
+	} else {
+		err = root.Mkdir(name, 0755)
+	}
+	if !overwrite && errors.Is(err, os.ErrExist) {
+		return ErrConflict
+	}
+	if err != nil {
 		return err
 	}
 	info, err := root.Lstat(name)

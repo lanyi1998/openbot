@@ -85,7 +85,7 @@ function SkillDialog({ token, skillName, initial, onClose, onSaved }: { token: s
   )
 }
 
-function GenerateSkillDialog({ token, onClose, onGenerated }: { token: string; onClose: () => void; onGenerated: (data: { name: string; content: string }) => void }) {
+export function GenerateSkillDialog({ token, gateway, onClose, onGenerated }: { token: string; gateway?: { id: string; host: string }; onClose: () => void; onGenerated: (data: { name: string; content: string }) => void }) {
   const [name, setName] = useState('')
   const [prompt, setPrompt] = useState('')
   const [busy, setBusy] = useState(false)
@@ -98,7 +98,7 @@ function GenerateSkillDialog({ token, onClose, onGenerated }: { token: string; o
     setBusy(true)
     setError('')
     try {
-      const data = await adminApi.skillGenerate(token, prompt.trim(), name.trim())
+      const data = await adminApi.skillGenerate(token, prompt.trim(), name.trim(), gateway?.id)
       onGenerated({ name: data.name || name.trim(), content: data.content })
     } catch (err) {
       setError(err instanceof Error ? err.message : t('AI 生成失败'))
@@ -115,27 +115,27 @@ function GenerateSkillDialog({ token, onClose, onGenerated }: { token: string; o
             <span className="grid size-10 place-items-center rounded-xl bg-primary/10 text-primary"><Sparkles size={18} /></span>
             <div>
               <h2 className="text-base font-semibold">{t("AI 生成 Skill")}</h2>
-              <p className="mt-0.5 text-sm text-base-content/55">{t("使用 LLM 网关当前默认模型生成 SKILL.md，可再编辑后保存")}</p>
+              <p className="mt-0.5 text-sm text-base-content/55">{gateway ? gateway.host : t("使用 LLM 网关当前默认模型生成 SKILL.md，可再编辑后保存")}</p>
             </div>
           </div>
-          <button type="button" className="btn btn-circle btn-ghost btn-sm text-base-content/50" onClick={onClose} aria-label={t("关闭")}><X size={18} /></button>
+          <button type="button" className="btn btn-circle btn-ghost btn-sm text-base-content/50" disabled={busy} onClick={onClose} aria-label={t("关闭")}><X size={18} /></button>
         </div>
         <form onSubmit={(event) => void submit(event)} className="grid gap-5 px-6 py-6">
-          <label className="block">
+          {!gateway && <label className="block">
             <span className="mb-1.5 block text-sm font-medium">{t("Skill 名称")} <span className="font-normal text-base-content/40">{t("可选")}</span></span>
             <input value={name} maxLength={64} onChange={(event) => setName(event.target.value)} placeholder={t("例如 weekly-report，留空则让 AI 生成")} className="input h-10 w-full rounded-xl border-base-300 font-mono shadow-none" />
-          </label>
+          </label>}
           <label className="block">
-            <span className="mb-1.5 block text-sm font-medium">{t("需求描述")}</span>
+            <span className="mb-1.5 block text-sm font-medium">{gateway ? t("API 和用途") : t("需求描述")}</span>
             <textarea
               required
               rows={6}
               value={prompt}
               onChange={(event) => setPrompt(event.target.value)}
-              placeholder={t("描述这个 Skill 要解决什么问题、适用场景、执行步骤、输出格式等，例如：生成一个周报汇总 Skill，读取工作区本周完成的任务并输出 Markdown 周报")}
+              placeholder={gateway ? t("例如 GET /v1/search?q=关键词，使用 X-API-Key 认证，按关键词搜索文章并返回标题和链接。请省略真实密钥。") : t("描述这个 Skill 要解决什么问题、适用场景、执行步骤、输出格式等，例如：生成一个周报汇总 Skill，读取工作区本周完成的任务并输出 Markdown 周报")}
               className="textarea w-full rounded-xl border-base-300 text-sm leading-relaxed shadow-none"
             />
-            <span className="mt-1.5 block text-xs text-base-content/45">{t("5–4000 字，生成过程可能需要几十秒")}</span>
+            <span className="mt-1.5 block text-xs text-base-content/45">{gateway ? t("生成后自动保存到公用 Skill，所有 Bot 均可使用。") : t("5–4000 字，生成过程可能需要几十秒")}</span>
           </label>
           {error && <p className="rounded-xl bg-error/10 px-3 py-2 text-sm text-error" role="alert">{error}</p>}
           <div className="flex items-center justify-end gap-2 border-t border-base-300/70 pt-5">

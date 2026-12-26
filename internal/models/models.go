@@ -23,6 +23,7 @@ var Models = []interface{}{
 	&GroupTurn{},
 	&LLMSettings{},
 	&MCPServer{},
+	&GatewayAPI{},
 	&ChatShare{},
 	&Subscription{},
 	&SubscriptionTransaction{},

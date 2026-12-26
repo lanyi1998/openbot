@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -22,7 +23,11 @@ import (
 
 // Setup 装配路由并返回 Gin 引擎，依赖由调用方（internal/app）注入
 func Setup(c *controllers.Ctx) *gin.Engine {
-	r := gin.Default()
+	r := gin.New()
+	// Gateway query parameters can contain the caller's placeholder credential.
+	r.Use(gin.LoggerWithConfig(gin.LoggerConfig{Skip: func(c *gin.Context) bool {
+		return strings.HasPrefix(c.Request.URL.Path, "/api/v1/internal/apis/")
+	}}), gin.Recovery())
 	r.Use(middleware.APICORS(config.GlobalConfig.CORS.AllowedOrigins))
 	static(r)
 
@@ -45,6 +50,9 @@ func Setup(c *controllers.Ctx) *gin.Engine {
 	adminAuth.POST("/llm/models/test", c.AdminLLMTest)
 	adminAuth.POST("/llm/models/fetch", c.AdminLLMFetchModels)
 	adminAuth.GET("/mcp", c.AdminMCPList)
+	adminAuth.GET("/apis", c.AdminAPIList)
+	adminAuth.PUT("/apis", c.AdminAPISave)
+	adminAuth.DELETE("/apis/:id", c.AdminAPIDelete)
 	adminAuth.PUT("/mcp", c.AdminMCPSave)
 	adminAuth.POST("/mcp/test", c.AdminMCPTest)
 	adminAuth.DELETE("/mcp/:id", c.AdminMCPDelete)

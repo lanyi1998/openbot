@@ -92,6 +92,15 @@ export const adminApi = {
   fetchLLMModels(token: string, id: number | null, input: AdminLLMInput) {
     return adminRequest<{ models: string[] }>('/llm/models/fetch', token, { method: 'POST', body: JSON.stringify({ id: id ?? 0, ...input }) })
   },
+  listAPIs(token: string) {
+    return adminRequest<{ apis: GatewayAPI[]; baseUrl: string }>('/apis', token)
+  },
+  saveAPI(token: string, input: GatewayAPI) {
+    return adminRequest<GatewayAPI>('/apis', token, { method: 'PUT', body: JSON.stringify(input) })
+  },
+  deleteAPI(token: string, id: string) {
+    return adminRequest<null>(`/apis/${encodeURIComponent(id)}`, token, { method: 'DELETE' })
+  },
   mcpList(token: string) {
     return adminRequest<AdminMCPServer[]>('/mcp', token)
   },
@@ -119,8 +128,8 @@ export const adminApi = {
   skillDelete(token: string, name: string) {
     return adminRequest<null>(`/skills/${encodeURIComponent(name)}`, token, { method: 'DELETE' })
   },
-  skillGenerate(token: string, prompt: string, name: string) {
-    return adminRequest<{ name: string; content: string }>('/skills/generate', token, { method: 'POST', body: JSON.stringify({ prompt, name }) })
+  skillGenerate(token: string, prompt: string, name: string, apiId?: string) {
+    return adminRequest<{ name: string; content: string }>('/skills/generate', token, { method: 'POST', body: JSON.stringify({ prompt, name, apiId }) })
   },
   skillUpload(token: string, file: File, name: string, overwrite: boolean) {
     const body = new FormData()
@@ -139,4 +148,11 @@ export const adminApi = {
     if (params.q) query.set('q', params.q)
     return adminRequest<{ deleted: number }>(`/runtime/clear?${query}`, token, { method: 'POST' })
   },
+}
+
+export interface GatewayAPI {
+  id?: string
+  host: string
+  key?: string
+  placeholder?: string
 }
