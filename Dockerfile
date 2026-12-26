@@ -3,7 +3,8 @@ FROM node:22-alpine AS web-builder
 WORKDIR /src/web
 RUN npm install -g pnpm@12.5.1 --no-audit --no-fund
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
-RUN pnpm install --frozen-lockfile
+RUN --mount=type=cache,target=/pnpm/store \
+    pnpm install --frozen-lockfile --store-dir=/pnpm/store
 COPY web ./
 RUN pnpm build:server
 
