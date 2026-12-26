@@ -27,11 +27,17 @@ func gatewayBaseURL() string {
 	return bots.ControlURL(config.GlobalConfig.Server.Port, "/api/v1/internal/apis")
 }
 
+func gatewayEnabled(row models.GatewayAPI) bool { return row.Enabled == nil || *row.Enabled }
+
 func (ct *Ctx) AdminAPIList(c *gin.Context) {
 	var rows []models.GatewayAPI
 	if database.GetDB().Order("name, host").Find(&rows).Error != nil {
 		adminFail(c, 500, "加载 API 失败")
 		return
+	}
+	for i := range rows {
+		enabled := gatewayEnabled(rows[i])
+		rows[i].Enabled = &enabled
 	}
 	adminJSON(c, gin.H{"apis": rows, "baseUrl": gatewayBaseURL()})
 }
@@ -76,6 +82,8 @@ func (ct *Ctx) AdminAPISave(c *gin.Context) {
 	create := row.ID == ""
 	if create {
 		row.ID = uuid.NewString()
+		enabled := gatewayEnabled(row)
+		row.Enabled = &enabled
 	} else {
 		var old models.GatewayAPI
 		if db.Where("id = ?", row.ID).First(&old).Error != nil {
@@ -83,6 +91,11 @@ func (ct *Ctx) AdminAPISave(c *gin.Context) {
 			return
 		}
 		row.Secret = old.Secret
+		enabled := gatewayEnabled(old)
+		if row.Enabled != nil {
+			enabled = *row.Enabled
+		}
+		row.Enabled = &enabled
 		if row.Endpoint != old.Endpoint {
 			previous, err := url.Parse(old.Endpoint)
 			if err != nil || previous.Host != u.Host {
@@ -130,6 +143,10 @@ func (ct *Ctx) BotAPI(c *gin.Context) {
 	var row models.GatewayAPI
 	if database.GetDB().Where("id = ?", c.Param("id")).First(&row).Error != nil {
 		c.Status(http.StatusUnauthorized)
+		return
+	}
+	if !gatewayEnabled(row) {
+		c.Status(http.StatusForbidden)
 		return
 	}
 	target, err := url.Parse(row.Endpoint)

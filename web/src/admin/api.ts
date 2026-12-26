@@ -120,4 +120,5 @@ export interface GatewayAPI {
   name: string
   endpoint: string
   key?: string
+  enabled?: boolean
 }

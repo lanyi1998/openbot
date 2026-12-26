@@ -5,4 +5,5 @@ type GatewayAPI struct {
 	Name     string `gorm:"size:100" json:"name"`
 	Endpoint string `gorm:"column:host" json:"endpoint"`
 	Secret   string `json:"-"`
+	Enabled  *bool  `gorm:"default:true" json:"enabled"`
 }

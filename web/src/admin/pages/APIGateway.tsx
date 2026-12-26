@@ -5,7 +5,7 @@ import { copyText } from '../../lib/format'
 import { t } from '../../lib/i18n'
 import { adminApi, type GatewayAPI } from '../api'
 import { useAdminStore } from '../store'
-import { Alert, CardHeader, EmptyState, LoadingState, MessageDialog, PageHeader, Panel, useAdminLoad } from '../ui'
+import { Alert, CardHeader, EmptyState, LoadingState, MessageDialog, PageHeader, Panel, Switch, useAdminLoad } from '../ui'
 
 const blank: GatewayAPI = { name: '', endpoint: '' }
 
@@ -16,6 +16,7 @@ export default function APIGateway() {
   const [gateway, setGateway] = useState<GatewayAPI | null>(null)
   const [notice, setNotice] = useState<{ kind: 'success' | 'error'; message: string } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [busyId, setBusyId] = useState<string | null>(null)
   const [formError, setFormError] = useState('')
 
   function closeForm() {
@@ -29,6 +30,19 @@ export default function APIGateway() {
       setNotice({ kind: 'success', message: t('网关地址已复制') })
     } catch {
       setNotice({ kind: 'error', message: t('剪贴板不可用，请手动复制网关地址。') })
+    }
+  }
+
+  async function toggleEnabled(row: GatewayAPI) {
+    if (busyId) return
+    setBusyId(row.id ?? null)
+    try {
+      await adminApi.saveAPI(token, { id: row.id, name: row.name, endpoint: row.endpoint, enabled: !row.enabled })
+      await reload()
+    } catch (err) {
+      setNotice({ kind: 'error', message: err instanceof Error ? err.message : t('操作失败') })
+    } finally {
+      setBusyId(null)
     }
   }
 
@@ -111,7 +125,7 @@ export default function APIGateway() {
                 <tr className="whitespace-nowrap border-y border-base-300/70 bg-base-200/30 text-left text-[11px] font-medium uppercase tracking-wider text-base-content/45">
                   <th scope="col" className="w-[31%] py-3 pl-6 pr-4">{t('API 名称')}</th>
                   <th scope="col" className="px-4 py-3">{t('网关地址')}</th>
-                  <th scope="col" className="w-28 px-4 py-3">{t('占位 Key')}</th>
+                  <th scope="col" className="w-24 px-4 py-3">{t('状态')}</th>
                   <th scope="col" className="w-40 py-3 pl-4 pr-6 text-right">{t('操作')}</th>
                 </tr>
               </thead>
@@ -122,9 +136,9 @@ export default function APIGateway() {
                     <tr key={row.id} className="transition-colors hover:bg-base-200/30">
                       <td className="py-4 pl-6 pr-4">
                         <div className="flex items-center gap-3">
-                          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><Globe size={16} strokeWidth={1.8} /></span>
+                          <span className={`grid size-9 shrink-0 place-items-center rounded-xl ${row.enabled === false ? 'bg-base-200 text-base-content/40' : 'bg-primary/10 text-primary'}`}><Globe size={16} strokeWidth={1.8} /></span>
                           <div className="min-w-0" title={row.endpoint}>
-                            <div className="truncate font-medium">{row.name}</div>
+                            <div className={`truncate font-medium ${row.enabled === false ? 'text-base-content/50' : ''}`}>{row.name}</div>
                             <div className="mt-0.5 truncate font-mono text-xs text-base-content/45">{row.endpoint}</div>
                           </div>
                         </div>
@@ -137,21 +151,21 @@ export default function APIGateway() {
                           </button>
                         </div>
                       </td>
-                      <td className="px-4 py-4">
-                        <code className="select-all rounded-lg bg-base-200 px-2 py-1 text-xs font-medium text-base-content/70">{'{KEY}'}</code>
+                      <td className="whitespace-nowrap px-4 py-4">
+                        <Switch active={row.enabled !== false} disabled={busyId !== null || busy} label={row.enabled === false ? t('启用该 API') : t('停用该 API')} onToggle={() => void toggleEnabled(row)} />
                       </td>
                       <td className="whitespace-nowrap py-4 pl-4 pr-6 text-right">
                         <div className="inline-flex items-center gap-1">
-                          <button type="button" className="btn btn-ghost btn-circle btn-sm h-8 w-8 text-base-content/45 hover:bg-base-200 hover:text-base-content" title={t('生成 Skill')} aria-label={t('生成 Skill')} disabled={busy} onClick={() => {
+                          <button type="button" className="btn btn-ghost btn-circle btn-sm h-8 w-8 text-base-content/45 hover:bg-base-200 hover:text-base-content" title={t('生成 Skill')} aria-label={t('生成 Skill')} disabled={busy || busyId !== null} onClick={() => {
                             setFormError('')
                             setGateway(row)
                           }}>
                             <Sparkles size={15} />
                           </button>
-                          <button type="button" className="btn btn-ghost btn-circle btn-sm h-8 w-8 text-base-content/45 hover:bg-base-200 hover:text-base-content" title={t('编辑 API')} aria-label={t('编辑 API')} disabled={busy} onClick={() => { setFormError(''); setForm(row) }}>
+                          <button type="button" className="btn btn-ghost btn-circle btn-sm h-8 w-8 text-base-content/45 hover:bg-base-200 hover:text-base-content" title={t('编辑 API')} aria-label={t('编辑 API')} disabled={busy || busyId !== null} onClick={() => { setFormError(''); setForm(row) }}>
                             <Pencil size={15} />
                           </button>
-                          <button type="button" className="btn btn-ghost btn-circle btn-sm h-8 w-8 text-base-content/40 hover:bg-error/10 hover:text-error" title={t('删除 API')} aria-label={t('删除 API')} disabled={busy} onClick={() => void change(row, true)}>
+                          <button type="button" className="btn btn-ghost btn-circle btn-sm h-8 w-8 text-base-content/40 hover:bg-error/10 hover:text-error" title={t('删除 API')} aria-label={t('删除 API')} disabled={busy || busyId !== null} onClick={() => void change(row, true)}>
                             <Trash2 size={15} />
                           </button>
                         </div>
