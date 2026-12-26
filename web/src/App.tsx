@@ -25,7 +25,7 @@ export default function App() {
   const activeGroup = groups.find(({ id }) => id === activeGroupId)
   const groupColor = activeGroup?.members.find((member) => member.botId === activeGroup.coordinatorBotId)?.color ?? activeGroup?.members[0]?.color ?? 'amber'
   const palette = getBotPalette(activeGroup ? groupColor : bot?.color ?? 'amber')
-  const conversation = bot ? messages[bot.id] ?? [] : []
+  const conversation = bot ? messages[bot.id] : undefined
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [panelOpen, setPanelOpen] = useState(false)
   const [groupPanelOpen, setGroupPanelOpen] = useState(false)
@@ -149,7 +149,7 @@ export default function App() {
               <button type="button" className="btn btn-ghost btn-circle btn-sm text-base-content/55" onClick={() => setDialog('share')} title={t("分享对话")} aria-label={t("分享对话")}><Share2 size={17} /></button>
             </div>
           </header>
-          <Conversation key={`conversation-${bot.id}`} bot={bot} messages={conversation} streamSegments={streamSegments[bot.id] ?? []} pendingRunId={pendingRuns[bot.id]} streamRunId={streamRuns[bot.id]} generating={!!generating[bot.id]} hasOlder={!!hasOlder[bot.id]} onLoadOlder={() => loadOlder(bot.id)} onResend={(messageId, content) => resendMessage(bot.id, messageId, content)} onNotify={setNotice} onPrompt={async (prompt) => { try { await sendMessage(bot.id, prompt, []) } catch (error) { reportError(error) } }} />
+          {conversation ? <Conversation key={`conversation-${bot.id}`} bot={bot} messages={conversation} streamSegments={streamSegments[bot.id] ?? []} pendingRunId={pendingRuns[bot.id]} streamRunId={streamRuns[bot.id]} generating={!!generating[bot.id]} hasOlder={!!hasOlder[bot.id]} onLoadOlder={() => loadOlder(bot.id)} onResend={(messageId, content) => resendMessage(bot.id, messageId, content)} onNotify={setNotice} onPrompt={async (prompt) => { try { await sendMessage(bot.id, prompt, []) } catch (error) { reportError(error) } }} /> : <div className="min-h-0 flex-1" aria-busy="true" />}
           <Composer key={`composer-${bot.id}`} bot={bot} generating={!!generating[bot.id]} draft={drafts[bot.id] ?? ''} onDraftChange={setDraft}
             files={draftFiles[bot.id] ?? []}
             onFilesChange={(files) => setDraftFiles((current) => ({ ...current, [bot.id]: files }))}
