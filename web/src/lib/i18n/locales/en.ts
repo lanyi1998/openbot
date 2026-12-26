@@ -276,6 +276,7 @@ export default {
     "已取消分享": "Share revoked",
     "已启用": "Enabled",
     "已复制": "Copied",
+    "回复已完成": "Reply complete",
     "已完成": "Completed",
     "已导入 {0} 个 Skill：{1}": "Imported {0} Skills: {1}",
     "已将会话移交给目标 Bot。": "Conversation handed off to the target Bot.",

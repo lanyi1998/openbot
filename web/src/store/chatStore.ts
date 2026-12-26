@@ -1,3 +1,4 @@
+import { clearReplies, notifyReplies, requestReplyPermission, trackReply } from '../lib/replyNotifications'
 import { t } from '../lib/i18n'
 import { create } from 'zustand'
 import { api, ApiError, clearSession, readSession, writeSession } from '../lib/api'
@@ -155,6 +156,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
   }
 
   function stopAllStreams() {
+    clearReplies()
     for (const { controller } of streams.values()) controller.abort()
     streams.clear()
     for (const { controller } of groupStreams.values()) controller.abort()
@@ -454,6 +456,15 @@ export const useChatStore = create<ChatState>()((set, get) => {
             hasOlder: { ...state.hasOlder, [id]: hasOlder },
           }
         })
+        const bot = get().bots.find((item) => item.id === id)
+        if (bot) {
+          notifyReplies('bot:' + id + ':', runs, bot.name, (runId) => latest
+            .filter((message) => message.runId === runId && message.role === 'assistant')
+            .map((message) => message.content)
+            .join('\n'), () => {
+              if (current(token)) get().selectBot(id)
+            })
+        }
         if (pending && streams.get(id)?.runId !== pending.id) void watchRun(token, id, pending.id)
         const handoff = runs.find((run) => !!run.handoffBotId && run.status !== 'queued' && run.status !== 'running' && !handledHandoffs.has(run.id))
         const targetId = handoff?.handoffBotId
@@ -525,6 +536,15 @@ export const useChatStore = create<ChatState>()((set, get) => {
             groupStreamRuns,
           }
         })
+        const group = get().groups.find((item) => item.id === id)
+        if (group) {
+          notifyReplies('group:' + id + ':', runs, group.name, (runId) => latest
+            .filter((message) => message.runId === runId && message.senderType === 'bot' && message.visibility !== 'internal' && message.visibility !== 'private')
+            .map((message) => message.content)
+            .join('\n'), () => {
+              if (current(token)) get().selectGroup(id)
+            })
+        }
         if (pending && groupStreams.get(id)?.runId !== pending.id) void watchGroupRun(token, id, pending.id)
       } catch (error) {
         handleError(error, token)
@@ -573,6 +593,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
     sendGroupMessage: (id, content, attachments) => action(async (token) => {
       const text = content.trim()
       if ((!text && !attachments.length) || groupSending.has(id)) return false
+      requestReplyPermission()
       groupSending.add(id)
       const localId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
       const optimistic: GroupMessage = { id: localId, groupId: id, senderType: 'user', content: text, createdAt: Date.now(), attachments: localAttachmentsFor(localId, attachments), pending: true }
@@ -590,6 +611,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
             groupPendingRuns: { ...state.groupPendingRuns, [id]: result.run.id },
             groupGenerating: { ...state.groupGenerating, [id]: true },
           }))
+          trackReply('group:' + id + ':' + result.run.id)
           if (groupStreams.get(id)?.runId !== result.run.id) void watchGroupRun(token, id, result.run.id)
           void get().refreshGroupConversation(id)
         }
@@ -651,6 +673,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
     sendMessage: (id, content, attachments) => action(async (token) => {
       const text = content.trim()
       if ((!text && !attachments.length) || sending.has(id)) return false
+      requestReplyPermission()
       sending.add(id)
       const localId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
       const optimistic: Message = { id: localId, role: 'user', content: text, createdAt: Date.now(), attachments: localAttachmentsFor(localId, attachments), pending: true }
@@ -671,6 +694,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
             pendingRuns: { ...state.pendingRuns, [id]: run.id },
             generating: { ...state.generating, [id]: true },
           }))
+          trackReply('bot:' + id + ':' + run.id)
           if (streams.get(id)?.runId !== run.id) void watchRun(token, id, run.id)
           void get().refreshConversation(id)
         }
@@ -693,6 +717,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
       const original = currentMessages[index]
       if (!text && !original.attachments?.length) throw new Error(t('消息内容不能为空'))
       if (get().generating[id] || sending.has(id)) throw new Error(t('当前还有任务未完成，请稍后再修改'))
+      requestReplyPermission()
       sending.add(id)
       try {
         token = await tokenForSend(token)
@@ -705,6 +730,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
             pendingRuns: { ...state.pendingRuns, [id]: run.id },
             generating: { ...state.generating, [id]: true },
           }))
+          trackReply('bot:' + id + ':' + run.id)
           if (streams.get(id)?.runId !== run.id) void watchRun(token, id, run.id)
           void get().refreshConversation(id)
         }
