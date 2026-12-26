@@ -133,6 +133,55 @@ func (s Store) save(name, content string, overwrite bool) error {
 	}
 }
 
+// Move relocates a Skill into another store, replacing any same-named Skill
+// there. It falls back to copying when both stores are on different filesystems.
+func (s Store) Move(target Store, name string) error {
+	if !namePattern.MatchString(name) {
+		return ErrInvalid
+	}
+	source, destination := filepath.Join(s.Path, name), filepath.Join(target.Path, name)
+	if _, err := os.Lstat(source); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(target.Path, 0755); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(destination); err != nil {
+		return err
+	}
+	if err := os.Rename(source, destination); err == nil {
+		return nil
+	}
+	if err := copyTree(source, destination); err != nil {
+		return err
+	}
+	return os.RemoveAll(source)
+}
+
+func copyTree(source, destination string) error {
+	return filepath.WalkDir(source, func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		relative, err := filepath.Rel(source, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(destination, relative)
+		if entry.IsDir() {
+			return os.MkdirAll(target, 0755)
+		}
+		if !entry.Type().IsRegular() {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, data, 0644)
+	})
+}
+
 func (s Store) Delete(name string) error {
 	if !namePattern.MatchString(name) {
 		return ErrInvalid

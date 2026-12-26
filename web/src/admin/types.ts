@@ -133,4 +133,5 @@ export interface AdminSkill {
   name: string
   description: string
   updatedAt: string
+  enabled: boolean
 }

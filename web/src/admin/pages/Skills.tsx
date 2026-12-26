@@ -227,6 +227,20 @@ export default function Skills() {
   const [message, setMessage] = useState<{ kind: 'success' | 'error'; message: string } | null>(null)
   const [busyName, setBusyName] = useState<string | null>(null)
 
+  async function toggleSkill(skill: AdminSkill, enabled: boolean) {
+    if (busyName) return
+    setBusyName(skill.name)
+    setError('')
+    try {
+      await adminApi.skillSetEnabled(token, skill.name, enabled)
+      await reload()
+    } catch (err) {
+      setMessage({ kind: 'error', message: err instanceof Error ? err.message : t('切换 Skill 状态失败') })
+    } finally {
+      setBusyName(null)
+    }
+  }
+
   async function removeSkill(skill: AdminSkill) {
     if (busyName) return
     if (!window.confirm(t("确认删除共享 Skill「{0}」？删除后 Bot 将无法再读取该 Skill。", skill.name))) return
@@ -271,6 +285,7 @@ export default function Skills() {
                 <tr className="whitespace-nowrap border-y border-base-300/70 bg-base-200/30 text-left text-[11px] font-medium uppercase tracking-wider text-base-content/45">
                   <th scope="col" className="py-3 pl-6 pr-4">{t("名称")}</th>
                   <th scope="col" className="px-4 py-3">{t("描述")}</th>
+                  <th scope="col" className="w-28 px-4 py-3">{t("状态")}</th>
                   <th scope="col" className="px-4 py-3">{t("更新时间")}</th>
                   <th scope="col" className="py-3 pl-4 pr-6 text-right">{t("操作")}</th>
                 </tr>
@@ -280,12 +295,18 @@ export default function Skills() {
                   <tr key={skill.name} className="transition-colors hover:bg-base-200/30">
                     <td className="whitespace-nowrap py-4 pl-6 pr-4">
                       <div className="flex items-center gap-3">
-                        <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#f4e9dc] text-[#8a5a36]"><Sparkles size={16} strokeWidth={1.8} /></span>
-                        <span className="font-mono text-[13px] font-medium">{skill.name}</span>
+                        <span className={`grid size-9 shrink-0 place-items-center rounded-xl ${skill.enabled ? 'bg-[#f4e9dc] text-[#8a5a36]' : 'bg-base-200 text-base-content/40'}`}><Sparkles size={16} strokeWidth={1.8} /></span>
+                        <span className={`font-mono text-[13px] font-medium ${skill.enabled ? '' : 'text-base-content/50'}`}>{skill.name}</span>
                       </div>
                     </td>
                     <td className="max-w-[420px] py-4 pr-4 text-base-content/65">
                       <div className="line-clamp-2 whitespace-normal">{skill.description || '—'}</div>
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-4">
+                      <label className="flex cursor-pointer items-center gap-2" title={t("停用后 Bot 无法发现和读取该 Skill")}>
+                        <input type="checkbox" checked={skill.enabled} disabled={busyName !== null} onChange={(event) => void toggleSkill(skill, event.target.checked)} className="toggle toggle-sm" aria-label={t("启用 Skill")} />
+                        <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${skill.enabled ? 'bg-success/10 text-success' : 'bg-base-200 text-base-content/50'}`}>{skill.enabled ? t('已启用') : t('已停用')}</span>
+                      </label>
                     </td>
                     <td className="whitespace-nowrap px-4 py-4 tabular-nums text-base-content/60">{formatDateTime(skill.updatedAt)}</td>
                     <td className="whitespace-nowrap py-4 pl-4 pr-6 text-right">

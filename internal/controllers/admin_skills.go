@@ -22,6 +22,18 @@ func sharedSkillsStore() skills.Store {
 	return skills.Store{Path: skills.SharedDir()}
 }
 
+func disabledSkillsStore() skills.Store {
+	return skills.Store{Path: skills.DisabledDir()}
+}
+
+// skillStoreFor resolves the store currently holding the Skill; new Skills default to enabled.
+func skillStoreFor(name string) skills.Store {
+	if _, err := os.Stat(filepath.Join(skills.DisabledDir(), name)); err == nil {
+		return disabledSkillsStore()
+	}
+	return sharedSkillsStore()
+}
+
 func clipSkillText(value string, limit int) string {
 	runes := []rune(value)
 	if len(runes) <= limit {
@@ -61,30 +73,34 @@ func skillDescription(content string) string {
 }
 
 func (ct *Ctx) AdminSkillList(c *gin.Context) {
-	store := sharedSkillsStore()
-	names, err := store.List()
-	if err != nil {
-		adminFail(c, http.StatusInternalServerError, "加载 Skill 列表失败")
-		return
-	}
-	items := make([]gin.H, 0, len(names))
-	for _, name := range names {
-		content, err := store.Read(name, 8192)
+	items := []gin.H{}
+	for _, group := range []struct {
+		store   skills.Store
+		enabled bool
+	}{{sharedSkillsStore(), true}, {disabledSkillsStore(), false}} {
+		names, err := group.store.List()
 		if err != nil {
-			content = ""
+			adminFail(c, http.StatusInternalServerError, "加载 Skill 列表失败")
+			return
 		}
-		var updatedAt time.Time
-		if info, err := os.Stat(filepath.Join(store.Path, name, "SKILL.md")); err == nil {
-			updatedAt = info.ModTime()
+		for _, name := range names {
+			content, err := group.store.Read(name, 8192)
+			if err != nil {
+				content = ""
+			}
+			var updatedAt time.Time
+			if info, err := os.Stat(filepath.Join(group.store.Path, name, "SKILL.md")); err == nil {
+				updatedAt = info.ModTime()
+			}
+			items = append(items, gin.H{"name": name, "description": skillDescription(content), "updatedAt": updatedAt, "enabled": group.enabled})
 		}
-		items = append(items, gin.H{"name": name, "description": skillDescription(content), "updatedAt": updatedAt})
 	}
 	adminJSON(c, items)
 }
 
 func (ct *Ctx) AdminSkillGet(c *gin.Context) {
 	name := c.Param("name")
-	content, err := sharedSkillsStore().Read(name, skills.MaxContent)
+	content, err := skillStoreFor(name).Read(name, skills.MaxContent)
 	if errors.Is(err, skills.ErrInvalid) {
 		adminFail(c, http.StatusBadRequest, "Skill 名称不正确")
 		return
@@ -110,7 +126,7 @@ func (ct *Ctx) AdminSkillSave(c *gin.Context) {
 		adminFail(c, http.StatusBadRequest, "请求格式不正确")
 		return
 	}
-	err := sharedSkillsStore().Save(name, input.Content)
+	err := skillStoreFor(name).Save(name, input.Content)
 	if errors.Is(err, skills.ErrInvalid) {
 		adminFail(c, http.StatusBadRequest, "Skill 名称或内容不正确（名称仅支持字母、数字、_、-，内容不超过 64KB）")
 		return
@@ -124,7 +140,7 @@ func (ct *Ctx) AdminSkillSave(c *gin.Context) {
 
 func (ct *Ctx) AdminSkillDelete(c *gin.Context) {
 	name := c.Param("name")
-	err := sharedSkillsStore().Delete(name)
+	err := skillStoreFor(name).Delete(name)
 	if errors.Is(err, skills.ErrInvalid) {
 		adminFail(c, http.StatusBadRequest, "Skill 名称不正确")
 		return
@@ -138,6 +154,47 @@ func (ct *Ctx) AdminSkillDelete(c *gin.Context) {
 		return
 	}
 	adminJSON(c, nil)
+}
+
+// AdminSkillSetEnabled moves a Skill out of or back into the shared directory
+// that Bot containers mount, so disabled Skills stay invisible to Agents.
+func (ct *Ctx) AdminSkillSetEnabled(c *gin.Context) {
+	name := c.Param("name")
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<10)
+	var input struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		adminFail(c, http.StatusBadRequest, "请求格式不正确")
+		return
+	}
+	if !skills.ValidName(name) {
+		adminFail(c, http.StatusBadRequest, "Skill 名称不正确")
+		return
+	}
+	enabled, disabled := sharedSkillsStore(), disabledSkillsStore()
+	from, to := enabled, disabled
+	if input.Enabled {
+		from, to = disabled, enabled
+	}
+	if !skillExists(from, name) {
+		if !skillExists(to, name) {
+			adminFail(c, http.StatusNotFound, "Skill 不存在")
+			return
+		}
+		adminJSON(c, nil)
+		return
+	}
+	if err := from.Move(to, name); err != nil {
+		adminFail(c, http.StatusInternalServerError, "切换 Skill 状态失败")
+		return
+	}
+	adminJSON(c, nil)
+}
+
+func skillExists(store skills.Store, name string) bool {
+	info, err := os.Stat(filepath.Join(store.Path, name))
+	return err == nil && info.IsDir()
 }
 
 func (ct *Ctx) AdminSkillUpload(c *gin.Context) {
@@ -177,6 +234,9 @@ func (ct *Ctx) AdminSkillUpload(c *gin.Context) {
 	case err != nil:
 		adminFail(c, http.StatusInternalServerError, "导入 Skill 失败")
 		return
+	}
+	for _, name := range names {
+		_ = disabledSkillsStore().Delete(name)
 	}
 	adminJSON(c, gin.H{"skills": names})
 }
@@ -299,6 +359,7 @@ func (ct *Ctx) AdminSkillGenerate(c *gin.Context) {
 			adminFail(c, 500, "保存公用 Skill 失败")
 			return
 		}
+		_ = disabledSkillsStore().Delete(name)
 	}
 	adminJSON(c, gin.H{"name": name, "content": content})
 }

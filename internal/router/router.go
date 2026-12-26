@@ -65,6 +65,7 @@ func Setup(c *controllers.Ctx) *gin.Engine {
 	adminAuth.GET("/skills", c.AdminSkillList)
 	adminAuth.GET("/skills/:name", c.AdminSkillGet)
 	adminAuth.PUT("/skills/:name", c.AdminSkillSave)
+	adminAuth.PUT("/skills/:name/enabled", c.AdminSkillSetEnabled)
 	adminAuth.DELETE("/skills/:name", c.AdminSkillDelete)
 	adminAuth.POST("/skills/upload", c.AdminSkillUpload)
 	adminAuth.POST("/skills/generate", c.AdminSkillGenerate)

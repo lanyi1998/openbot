@@ -90,6 +90,9 @@ export const adminApi = {
   skillDelete(token: string, name: string) {
     return adminRequest<null>(`/skills/${encodeURIComponent(name)}`, token, { method: 'DELETE' })
   },
+  skillSetEnabled(token: string, name: string, enabled: boolean) {
+    return adminRequest<null>(`/skills/${encodeURIComponent(name)}/enabled`, token, { method: 'PUT', body: JSON.stringify({ enabled }) })
+  },
   skillGenerate(token: string, prompt: string, name: string, apiId?: string) {
     return adminRequest<{ name: string; content: string }>(apiId ? '/apis/' + encodeURIComponent(apiId) + '/skills/generate' : '/skills/generate', token, { method: 'POST', body: JSON.stringify({ prompt, name }) })
   },
