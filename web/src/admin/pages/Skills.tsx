@@ -1,7 +1,7 @@
 import { listSeparator, t } from '../../lib/i18n'
 import { useEffect, useState } from 'react'
 import { Pencil, Plus, Sparkles, Trash2, Upload, X } from 'lucide-react'
-import { adminApi } from '../api'
+import { adminApi, type GatewayAPI } from '../api'
 import { useAdminStore } from '../store'
 import type { AdminSkill } from '../types'
 import { Alert, CardHeader, EmptyState, LoadingState, MessageDialog, PageHeader, Panel, formatDateTime, useAdminLoad } from '../ui'
@@ -85,8 +85,9 @@ function SkillDialog({ token, skillName, initial, onClose, onSaved }: { token: s
   )
 }
 
-export function GenerateSkillDialog({ token, gateway, onClose, onGenerated }: { token: string; gateway?: { id: string; host: string }; onClose: () => void; onGenerated: (data: { name: string; content: string }) => void }) {
+export function GenerateSkillDialog({ token, gateways, onClose, onGenerated }: { token: string; gateways?: GatewayAPI[]; onClose: () => void; onGenerated: (data: { name: string; content: string }) => void }) {
   const [name, setName] = useState('')
+  const [apiId, setApiId] = useState(gateways?.[0]?.id)
   const [prompt, setPrompt] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -98,7 +99,7 @@ export function GenerateSkillDialog({ token, gateway, onClose, onGenerated }: { 
     setBusy(true)
     setError('')
     try {
-      const data = await adminApi.skillGenerate(token, prompt.trim(), name.trim(), gateway?.id)
+      const data = await adminApi.skillGenerate(token, prompt.trim(), name.trim(), apiId)
       onGenerated({ name: data.name || name.trim(), content: data.content })
     } catch (err) {
       setError(err instanceof Error ? err.message : t('AI 生成失败'))
@@ -114,28 +115,33 @@ export function GenerateSkillDialog({ token, gateway, onClose, onGenerated }: { 
           <div className="flex items-center gap-3">
             <span className="grid size-10 place-items-center rounded-xl bg-primary/10 text-primary"><Sparkles size={18} /></span>
             <div>
-              <h2 className="text-base font-semibold">{t("AI 生成 Skill")}</h2>
-              <p className="mt-0.5 text-sm text-base-content/55">{gateway ? gateway.host : t("使用 LLM 网关当前默认模型生成 SKILL.md，可再编辑后保存")}</p>
+              <h2 className="text-base font-semibold">{gateways ? t("添加 Skill") : t("AI 生成 Skill")}</h2>
+              <p className="mt-0.5 text-sm text-base-content/55">{gateways ? t("生成后自动保存到公用 Skill，所有 Bot 均可使用。") : t("使用 LLM 网关当前默认模型生成 SKILL.md，可再编辑后保存")}</p>
             </div>
           </div>
           <button type="button" className="btn btn-circle btn-ghost btn-sm text-base-content/50" disabled={busy} onClick={onClose} aria-label={t("关闭")}><X size={18} /></button>
         </div>
         <form onSubmit={(event) => void submit(event)} className="grid gap-5 px-6 py-6">
-          {!gateway && <label className="block">
+          {gateways ? <label className="block">
+            <span className="mb-1.5 block text-sm font-medium">{t("地址前缀")}</span>
+            <select required disabled={busy} value={apiId} onChange={event => setApiId(event.target.value)} className="select w-full">
+              {gateways.map(row => <option key={row.id} value={row.id}>{row.host}</option>)}
+            </select>
+          </label> : <label className="block">
             <span className="mb-1.5 block text-sm font-medium">{t("Skill 名称")} <span className="font-normal text-base-content/40">{t("可选")}</span></span>
             <input value={name} maxLength={64} onChange={(event) => setName(event.target.value)} placeholder={t("例如 weekly-report，留空则让 AI 生成")} className="input h-10 w-full rounded-xl border-base-300 font-mono shadow-none" />
           </label>}
           <label className="block">
-            <span className="mb-1.5 block text-sm font-medium">{gateway ? t("API 和用途") : t("需求描述")}</span>
+            <span className="mb-1.5 block text-sm font-medium">{gateways ? t("API 和用途") : t("需求描述")}</span>
             <textarea
               required
               rows={6}
               value={prompt}
               onChange={(event) => setPrompt(event.target.value)}
-              placeholder={gateway ? t("例如 GET /v1/search?q=关键词，使用 X-API-Key 认证，按关键词搜索文章并返回标题和链接。请省略真实密钥。") : t("描述这个 Skill 要解决什么问题、适用场景、执行步骤、输出格式等，例如：生成一个周报汇总 Skill，读取工作区本周完成的任务并输出 Markdown 周报")}
+              placeholder={gateways ? t("例如 GET /v1/search?q=关键词，使用 X-API-Key 认证，按关键词搜索文章并返回标题和链接。请省略真实密钥。") : t("描述这个 Skill 要解决什么问题、适用场景、执行步骤、输出格式等，例如：生成一个周报汇总 Skill，读取工作区本周完成的任务并输出 Markdown 周报")}
               className="textarea w-full rounded-xl border-base-300 text-sm leading-relaxed shadow-none"
             />
-            <span className="mt-1.5 block text-xs text-base-content/45">{gateway ? t("生成后自动保存到公用 Skill，所有 Bot 均可使用。") : t("5–4000 字，生成过程可能需要几十秒")}</span>
+            <span className="mt-1.5 block text-xs text-base-content/45">{t("5–4000 字，生成过程可能需要几十秒")}</span>
           </label>
           {error && <p className="rounded-xl bg-error/10 px-3 py-2 text-sm text-error" role="alert">{error}</p>}
           <div className="flex items-center justify-end gap-2 border-t border-base-300/70 pt-5">

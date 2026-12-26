@@ -12,7 +12,7 @@ export default function APIGateway() {
   const token = useAdminStore(state => state.session!.token)
   const { data, loading, error, reload } = useAdminLoad(() => adminApi.listAPIs(token), [token])
   const [form, setForm] = useState<GatewayAPI | null>(null)
-  const [gateway, setGateway] = useState<GatewayAPI | null>(null)
+  const [addingSkill, setAddingSkill] = useState(false)
   const [success, setSuccess] = useState('')
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
@@ -38,13 +38,22 @@ export default function APIGateway() {
   return (
     <div className="space-y-4">
       <PageHeader title={t('API 网关')} description={t('仅允许访问配置的路径及其子路径。Skill 在网关地址后追加子路径，在请求头、查询参数、表单或 JSON 中填入占位 Key。')}
-        actions={<button className="btn btn-primary" disabled={!!form} onClick={() => setForm(blank)}>{t('添加 API')}</button>} />
+        actions={<div className="flex flex-wrap gap-2">
+          <button className="btn" disabled={busy || !!form || loading} onClick={() => {
+            setFailure('')
+            setSuccess('')
+            setAddingSkill(true)
+            if (!data?.apis.length) setForm(blank)
+          }}><Sparkles size={16} />{t('添加 Skill')}</button>
+          <button className="btn btn-primary" disabled={!!form} onClick={() => setForm(blank)}>{t('添加 API')}</button>
+        </div>} />
       <Alert>{failure || error}</Alert>
       <Alert kind="success">{success}</Alert>
-      {gateway?.id && <GenerateSkillDialog token={token} gateway={{ id: gateway.id, host: gateway.host }}
-        onClose={() => setGateway(null)}
+      {addingSkill && form && <Alert kind="info">{t('保存第一个 API 后，将自动打开添加 Skill 窗口。')}</Alert>}
+      {addingSkill && !form && !!data?.apis.length && <GenerateSkillDialog token={token} gateways={data.apis}
+        onClose={() => setAddingSkill(false)}
         onGenerated={({ name }) => {
-          setGateway(null)
+          setAddingSkill(false)
           setSuccess(t('已保存到公用 Skill「{0}」', name))
         }} />}
       {form && <Panel>
@@ -52,7 +61,7 @@ export default function APIGateway() {
           <label>{t('地址前缀')}<input className="input w-full" required placeholder="https://api.example.com/v1/search" value={form.host} onChange={e => setForm({ ...form, host: e.target.value })} /></label>
           <label>API Key<input className="input w-full" type="password" autoComplete="new-password" required={!form.id} placeholder={form.id ? t('留空保留原密钥') : ''} value={form.key ?? ''} onChange={e => setForm({ ...form, key: e.target.value })} /></label>
           <div className="flex justify-end gap-2 sm:col-span-2">
-            <button type="button" className="btn" disabled={busy} onClick={() => setForm(null)}>{t('取消')}</button>
+            <button type="button" className="btn" disabled={busy} onClick={() => { setForm(null); setAddingSkill(false) }}>{t('取消')}</button>
             <button className="btn btn-primary" disabled={busy}>{t('保存')}</button>
           </div>
         </form>
@@ -62,11 +71,6 @@ export default function APIGateway() {
         <div className="space-y-3 p-5">
           <div className="flex flex-wrap items-center gap-3">
             <strong className="mr-auto break-all">{row.host}</strong>
-            <button className="btn btn-sm" disabled={busy || !!form} onClick={() => {
-              setFailure('')
-              setSuccess('')
-              setGateway(row)
-            }}><Sparkles size={15} />{t('生成 Skill')}</button>
             <button className="btn btn-sm" disabled={!!form} onClick={() => setForm(row)}>{t('编辑')}</button>
             <button className="btn btn-sm btn-ghost text-error" disabled={busy || !!form} onClick={() => void change(row, true)}>{t('删除')}</button>
           </div>

@@ -53,6 +53,7 @@ func Setup(c *controllers.Ctx) *gin.Engine {
 	adminAuth.GET("/mcp", c.AdminMCPList)
 	adminAuth.GET("/apis", c.AdminAPIList)
 	adminAuth.PUT("/apis", c.AdminAPISave)
+	adminAuth.POST("/apis/:id/skills/generate", c.AdminSkillGenerate)
 	adminAuth.DELETE("/apis/:id", c.AdminAPIDelete)
 	adminAuth.PUT("/mcp", c.AdminMCPSave)
 	adminAuth.POST("/mcp/test", c.AdminMCPTest)

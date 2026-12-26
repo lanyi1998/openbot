@@ -183,6 +183,14 @@ func TestGatewaySharedSkillGeneration(t *testing.T) {
 			t.Fatalf("missing model messages: %v", err)
 		}
 		system := payload.Messages[0]
+		if payload.Messages[1].Content == "普通 Skill 生成测试" {
+			if strings.Contains(system.Content, "/internal/apis/") || strings.Contains(system.Content, "OPENBOT_API_KEY") {
+				t.Fatal("gateway instructions leaked into regular Skill generation")
+			}
+			rec := httptest.NewRecorder()
+			io.WriteString(rec, `{"choices":[{"message":{"role":"assistant","content":"---\nname: regular-test\n---\nDraft"}}]}`)
+			return rec.Result(), nil
+		}
 		if system.Role != "system" || !strings.Contains(system.Content, "/internal/apis/"+row.ID+"/v1/find") || strings.Contains(system.Content, "upstream-private-key") || strings.Contains(system.Content, row.Placeholder) {
 			t.Fatal("unexpected gateway prompt")
 		}
@@ -191,13 +199,20 @@ func TestGatewaySharedSkillGeneration(t *testing.T) {
 		json.NewEncoder(rec).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"role": "assistant", "content": content}}}})
 		return rec.Result(), nil
 	})
+	store := skills.Store{Path: skills.SharedDir()}
+	draft := adminRequest(t, r, "POST", "/api/v1/admin/skills/generate", map[string]string{"apiId": row.ID, "prompt": "普通 Skill 生成测试"})
+	if draft.Code != 200 || !strings.Contains(draft.Body.String(), "regular-test") {
+		t.Fatal("regular generation failed", draft.Body.String())
+	}
+	if names, err := store.List(); err != nil || len(names) != 0 {
+		t.Fatal("regular generation should only return a draft", err)
+	}
 	generate := func() int {
-		return adminRequest(t, r, "POST", "/api/v1/admin/skills/generate", map[string]string{"apiId": row.ID, "prompt": "GET /v1/find 搜索文章"}).Code
+		return adminRequest(t, r, "POST", "/api/v1/admin/apis/"+row.ID+"/skills/generate", map[string]string{"prompt": "GET /v1/find 搜索文章"}).Code
 	}
 	if code := generate(); code != 200 {
 		t.Fatalf("generate: %d", code)
 	}
-	store := skills.Store{Path: skills.SharedDir()}
 	content, err := store.Read("find-articles", skills.MaxContent)
 	if err != nil || !strings.Contains(content, row.Placeholder) || strings.Contains(content, "OPENBOT_API_KEY") {
 		t.Fatal("missing gateway credential", err)

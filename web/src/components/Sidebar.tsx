@@ -110,7 +110,7 @@ export default function Sidebar({ open, onClose, onCreate, onCreateGroup, onWork
               <span className="avatar avatar-placeholder shrink-0"><span className="workspace-avatar grid place-items-center rounded-full text-[13px] font-medium">{initials}</span></span>
               <span className="min-w-0 truncate text-[14px] font-medium">{displayName}</span>
             </button>
-            <LanguageToggle />
+            <LanguageToggle sidebar />
             <button className="btn btn-circle sidebar-action shrink-0" onClick={onWorkspace} title={t("个人设置")} aria-label={t("打开个人设置")}><Settings2 size={18} strokeWidth={1.9} /></button>
           </div>
         </div>

@@ -233,7 +233,6 @@ func (ct *Ctx) AdminSkillGenerate(c *gin.Context) {
 	var input struct {
 		Name   string `json:"name"`
 		Prompt string `json:"prompt"`
-		APIID  string `json:"apiId"`
 	}
 	if err := c.ShouldBindJSON(&input); err != nil {
 		adminFail(c, http.StatusBadRequest, "请求格式不正确")
@@ -253,8 +252,8 @@ func (ct *Ctx) AdminSkillGenerate(c *gin.Context) {
 		"The content MUST start with YAML frontmatter containing a lowercase hyphenated name and a one-line description, then clear practical sections in Chinese: 概述、适用场景、执行步骤、注意事项、输出格式，必要时给出示例。"
 	var gateway models.GatewayAPI
 	var prefix string
-	if input.APIID != "" {
-		if database.GetDB().Select("id", "host", "placeholder").Where("id = ?", input.APIID).First(&gateway).Error != nil || gateway.Placeholder == "" {
+	if apiID := c.Param("id"); apiID != "" {
+		if database.GetDB().Select("id", "host", "placeholder").Where("id = ?", apiID).First(&gateway).Error != nil || gateway.Placeholder == "" {
 			adminFail(c, 404, "API 网关配置不存在")
 			return
 		}

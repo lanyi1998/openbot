@@ -91,7 +91,7 @@ export const adminApi = {
     return adminRequest<null>(`/skills/${encodeURIComponent(name)}`, token, { method: 'DELETE' })
   },
   skillGenerate(token: string, prompt: string, name: string, apiId?: string) {
-    return adminRequest<{ name: string; content: string }>('/skills/generate', token, { method: 'POST', body: JSON.stringify({ prompt, name, apiId }) })
+    return adminRequest<{ name: string; content: string }>(apiId ? '/apis/' + encodeURIComponent(apiId) + '/skills/generate' : '/skills/generate', token, { method: 'POST', body: JSON.stringify({ prompt, name }) })
   },
   skillUpload(token: string, file: File, name: string, overwrite: boolean) {
     const body = new FormData()

@@ -216,7 +216,6 @@ func (s Store) contextWithAttachments(ctx context.Context, model ModelClient, bo
 		system += "\nSaved memory:\n" + clip(memory.String(), systemLimit/4)
 	}
 	if len(skills) > 0 {
-		system += "\nFor API gateway Skills, use the Skill's controller URL and placeholder key exactly as provided. The controller injects the real key. Stay within the authorized path prefix and never ask for the real key."
 		system += "\nAvailable Skill instructions:\n" + clip(strings.Join(skills, "\n\n"), max(0, systemLimit-utf8.RuneCountInString(system)-40))
 	}
 	messages := []llm.Message{{Role: "system", Content: clip(system, systemLimit)}}
