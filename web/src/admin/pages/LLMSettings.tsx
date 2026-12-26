@@ -1,10 +1,10 @@
 import { t } from '../../lib/i18n'
 import { useEffect, useState } from 'react'
-import { AlertTriangle, Check, CheckCircle2, Cpu, Pencil, PlugZap, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react'
+import { Check, Cpu, Pencil, PlugZap, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react'
 import { adminApi } from '../api'
 import { useAdminStore } from '../store'
 import type { AdminLLMInput, AdminLLMModel } from '../types'
-import { Alert, CardHeader, EmptyState, LoadingState, PageHeader, Panel, Switch, formatCount, useAdminLoad } from '../ui'
+import { Alert, CardHeader, EmptyState, LoadingState, MessageDialog, PageHeader, Panel, Switch, formatCount, useAdminLoad } from '../ui'
 
 function emptyModelForm(): AdminLLMInput {
   return { name: '', apiFormat: 'openai', baseUrl: '', model: '', apiKey: '', contextChars: 131072, enableTools: true, enableVision: true, enabled: true, isDefault: false }
@@ -149,26 +149,6 @@ function ModelFields({ form, hasKey, token, modelId, onChange }: { form: AdminLL
   )
 }
 
-function ResultDialog({ kind, title, message, onClose }: { kind: 'success' | 'error'; title: string; message: string; onClose: () => void }) {
-  const Icon = kind === 'success' ? CheckCircle2 : AlertTriangle
-  return (
-    <div className="fixed inset-0 z-[60] grid place-items-center bg-black/30 p-4 backdrop-blur-[2px]" role="dialog" aria-modal="true">
-      <section className="w-full max-w-md rounded-2xl border border-base-300/70 bg-base-100 shadow-xl">
-        <div className="flex items-start gap-3.5 px-6 py-6">
-          <span className={`grid size-10 shrink-0 place-items-center rounded-xl ${kind === 'success' ? 'bg-success/10 text-success' : 'bg-error/10 text-error'}`}><Icon size={19} strokeWidth={1.9} /></span>
-          <div className="min-w-0 flex-1">
-            <h2 className="text-base font-semibold">{title}</h2>
-            <p className="mt-2 break-words text-sm leading-relaxed text-base-content/65">{message}</p>
-          </div>
-        </div>
-        <div className="flex justify-end border-t border-base-300/70 px-6 py-4">
-          <button type="button" className="btn btn-primary h-9 rounded-xl px-5" onClick={onClose}>{t("知道了")}</button>
-        </div>
-      </section>
-    </div>
-  )
-}
-
 function ModelDialog({ token, model, onClose, onChanged }: { token: string; model?: AdminLLMModel; onClose: () => void; onChanged: () => Promise<void> | void }) {
   const editing = !!model
   const [form, setForm] = useState<AdminLLMInput>(() => model ? formFromModel(model) : emptyModelForm())
@@ -231,7 +211,7 @@ function ModelDialog({ token, model, onClose, onChanged }: { token: string; mode
         </form>
       </section>
     </div>
-    {resultDialog && <ResultDialog kind={resultDialog.kind} title={resultDialog.title} message={resultDialog.message} onClose={() => setResultDialog(null)} />}
+    {resultDialog && <MessageDialog kind={resultDialog.kind} title={resultDialog.title} message={resultDialog.message} onClose={() => setResultDialog(null)} />}
     </>
   )
 }
@@ -246,18 +226,17 @@ export default function LLMSettings() {
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<AdminLLMModel | null>(null)
   const [busyId, setBusyId] = useState<number | null>(null)
-  const [actionError, setActionError] = useState('')
-  const [testDialog, setTestDialog] = useState<{ kind: 'success' | 'error'; title: string; message: string } | null>(null)
+  const [notice, setNotice] = useState<{ kind: 'success' | 'error'; title?: string; message: string } | null>(null)
 
   async function setDefault(model: AdminLLMModel) {
     if (busyId !== null) return
     setBusyId(model.id)
-    setActionError('')
+    setNotice(null)
     try {
       await adminApi.saveLLM(token, model.id, { ...formFromModel(model), enabled: true, isDefault: true })
       await reload()
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : t('设置默认模型失败'))
+      setNotice({ kind: 'error', message: err instanceof Error ? err.message : t('设置默认模型失败') })
     } finally {
       setBusyId(null)
     }
@@ -266,12 +245,12 @@ export default function LLMSettings() {
   async function testModel(model: AdminLLMModel) {
     if (busyId !== null) return
     setBusyId(model.id)
-    setActionError('')
+    setNotice(null)
     try {
       const data = await adminApi.testLLM(token, model.id, formFromModel(model))
-      setTestDialog({ kind: 'success', title: t('连接测试成功'), message: `「${model.name}」${data.message || t('连接测试成功。')}` })
+      setNotice({ kind: 'success', title: t('连接测试成功'), message: `「${model.name}」${data.message || t('连接测试成功。')}` })
     } catch (err) {
-      setTestDialog({ kind: 'error', title: t('连接测试失败'), message: `「${model.name}」${err instanceof Error ? err.message : t('连接测试失败')}` })
+      setNotice({ kind: 'error', title: t('连接测试失败'), message: `「${model.name}」${err instanceof Error ? err.message : t('连接测试失败')}` })
     } finally {
       setBusyId(null)
     }
@@ -281,12 +260,12 @@ export default function LLMSettings() {
     if (busyId !== null) return
     if (!window.confirm(t("确认删除模型「{0}」？", model.name))) return
     setBusyId(model.id)
-    setActionError('')
+    setNotice(null)
     try {
       await adminApi.deleteLLM(token, model.id)
       await reload()
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : t('删除模型失败'))
+      setNotice({ kind: 'error', message: err instanceof Error ? err.message : t('删除模型失败') })
     } finally {
       setBusyId(null)
     }
@@ -300,7 +279,6 @@ export default function LLMSettings() {
         actions={<button type="button" className="btn btn-primary h-9 rounded-xl px-4 font-medium" onClick={() => setAdding(true)}><Plus size={15} />{t("添加模型")}</button>}
       />
       <Alert>{error}</Alert>
-      <Alert>{actionError}</Alert>
       <Panel>
         <CardHeader
           title={t("模型列表")}
@@ -371,7 +349,7 @@ export default function LLMSettings() {
       </Panel>
       {adding && <ModelDialog token={token} onClose={() => setAdding(false)} onChanged={reload} />}
       {editing && <ModelDialog token={token} model={editing} onClose={() => setEditing(null)} onChanged={reload} />}
-      {testDialog && <ResultDialog kind={testDialog.kind} title={testDialog.title} message={testDialog.message} onClose={() => setTestDialog(null)} />}
+      {notice && <MessageDialog kind={notice.kind} title={notice.title} message={notice.message} onClose={() => setNotice(null)} />}
     </>
   )
 }

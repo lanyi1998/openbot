@@ -5,7 +5,7 @@ import { Eye, Pencil, Trash2, UserPlus, Users as UsersIcon, X } from 'lucide-rea
 import { adminApi } from '../api'
 import { useAdminStore } from '../store'
 import type { AdminUserRow } from '../types'
-import { Alert, CardHeader, EmptyState, LoadingState, PageHeader, Pagination, Panel, StatusPill, useAdminLoad } from '../ui'
+import { Alert, CardHeader, EmptyState, LoadingState, MessageDialog, PageHeader, Pagination, Panel, StatusPill, useAdminLoad } from '../ui'
 
 function formatTokens(value: number) {
   if (!value) return '0'
@@ -87,8 +87,8 @@ export default function Users() {
   const token = useAdminStore((state) => state.session!.token)
   const [params, setParams] = useSearchParams()
   const page = Math.max(1, Number(params.get('page')) || 1)
-  const { data, loading, error, setError, reload } = useAdminLoad(() => adminApi.users(token, page), [token, page])
-  const [notice, setNotice] = useState('')
+  const { data, loading, error, reload } = useAdminLoad(() => adminApi.users(token, page), [token, page])
+  const [notice, setNotice] = useState<{ kind: 'success' | 'error'; message: string } | null>(null)
   const [dialog, setDialog] = useState<{ user?: AdminUserRow } | null>(null)
   const [busyId, setBusyId] = useState<number | null>(null)
 
@@ -100,14 +100,13 @@ export default function Users() {
     if (busyId !== null) return
     if (!window.confirm(t('确认删除该用户及其全部 Bot、群聊、消息、文件和工作区数据？'))) return
     setBusyId(userId)
-    setNotice('')
-    setError('')
+    setNotice(null)
     try {
       await adminApi.deleteUser(token, userId)
-      setNotice(t('用户及相关数据已删除。'))
+      setNotice({ kind: 'success', message: t('用户及相关数据已删除。') })
       await reload()
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('删除用户失败'))
+      setNotice({ kind: 'error', message: err instanceof Error ? err.message : t('删除用户失败') })
     } finally {
       setBusyId(null)
     }
@@ -120,7 +119,6 @@ export default function Users() {
         description={t("管理用户账号、状态与 Bot 用量")}
         actions={<button type="button" className="btn btn-primary h-9 rounded-xl px-4 font-medium" onClick={() => setDialog({})}><UserPlus size={15} />{t("新建用户")}</button>}
       />
-      <Alert kind="success">{notice}</Alert>
       <Alert>{error}</Alert>
       <Panel>
         <CardHeader
@@ -193,9 +191,10 @@ export default function Users() {
           token={token}
           user={dialog.user}
           onClose={() => setDialog(null)}
-          onSaved={(message) => { setDialog(null); setNotice(message); void reload() }}
+          onSaved={(message) => { setDialog(null); setNotice({ kind: 'success', message }); void reload() }}
         />
       )}
+      {notice && <MessageDialog kind={notice.kind} message={notice.message} onClose={() => setNotice(null)} />}
     </>
   )
 }

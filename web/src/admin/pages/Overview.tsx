@@ -4,7 +4,7 @@ import { Activity, AlertTriangle, CheckCircle2, Clock3, Search, Users } from 'lu
 import { adminApi } from '../api'
 import { useAdminStore } from '../store'
 import type { AdminRuntimeRun } from '../types'
-import { Alert, CardHeader, EmptyState, LoadingState, PageHeader, Pagination, Panel, formatClock, formatCount, formatDateTime, useAdminLoad } from '../ui'
+import { Alert, CardHeader, EmptyState, LoadingState, MessageDialog, PageHeader, Pagination, Panel, formatClock, formatCount, formatDateTime, useAdminLoad } from '../ui'
 
 const statCards = [
   { key: 'totalUsers' as const, title: t('总用户数'), description: t('全部注册账号'), icon: Users, tint: 'bg-[#e8eef7] text-[#41688f]' },
@@ -70,8 +70,7 @@ export default function Overview() {
   const [page, setPage] = useState(1)
   const runtime = useAdminLoad(() => adminApi.runtime(token, { page, status, q: search }), [token, page, status, search])
   const [clearing, setClearing] = useState(false)
-  const [actionNotice, setActionNotice] = useState('')
-  const [actionError, setActionError] = useState('')
+  const [notice, setNotice] = useState<{ kind: 'success' | 'error'; message: string } | null>(null)
 
   function submitSearch(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -85,15 +84,14 @@ export default function Overview() {
     const scope = search ? t("状态「{0}」且关键词「{1}」", label, search) : t("状态「{0}」", label)
     if (!window.confirm(t("确认清除{0}下的运行记录？此操作不可恢复。", scope))) return
     setClearing(true)
-    setActionNotice('')
-    setActionError('')
+    setNotice(null)
     try {
       const result = await adminApi.clearRuntime(token, { status, q: search })
-      setActionNotice(t("已清除 {0} 条运行记录。", result.deleted))
+      setNotice({ kind: 'success', message: t("已清除 {0} 条运行记录。", result.deleted) })
       if (page !== 1) setPage(1)
       else await runtime.reload()
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : t('清除运行记录失败'))
+      setNotice({ kind: 'error', message: err instanceof Error ? err.message : t('清除运行记录失败') })
     } finally {
       setClearing(false)
     }
@@ -123,8 +121,6 @@ export default function Overview() {
       )}
 
       <Alert>{runtime.error}</Alert>
-      <Alert kind="success">{actionNotice}</Alert>
-      <Alert>{actionError}</Alert>
       {runtime.loading && !runtime.data ? <LoadingState /> : runtime.data && (
         <div className="grid gap-6">
           <section className="grid gap-4 md:grid-cols-3">
@@ -189,6 +185,7 @@ export default function Overview() {
           </Panel>
         </div>
       )}
+      {notice && <MessageDialog kind={notice.kind} message={notice.message} onClose={() => setNotice(null)} />}
     </>
   )
 }

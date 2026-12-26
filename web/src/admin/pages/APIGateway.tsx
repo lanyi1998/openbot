@@ -5,7 +5,7 @@ import { copyText } from '../../lib/format'
 import { t } from '../../lib/i18n'
 import { adminApi, type GatewayAPI } from '../api'
 import { useAdminStore } from '../store'
-import { Alert, CardHeader, EmptyState, LoadingState, PageHeader, Panel, useAdminLoad } from '../ui'
+import { Alert, CardHeader, EmptyState, LoadingState, MessageDialog, PageHeader, Panel, useAdminLoad } from '../ui'
 
 const blank: GatewayAPI = { name: '', endpoint: '' }
 
@@ -14,39 +14,38 @@ export default function APIGateway() {
   const { data, loading, error, reload } = useAdminLoad(() => adminApi.listAPIs(token), [token])
   const [form, setForm] = useState<GatewayAPI | null>(null)
   const [gateway, setGateway] = useState<GatewayAPI | null>(null)
-  const [success, setSuccess] = useState('')
+  const [notice, setNotice] = useState<{ kind: 'success' | 'error'; message: string } | null>(null)
   const [busy, setBusy] = useState(false)
-  const [failure, setFailure] = useState('')
+  const [formError, setFormError] = useState('')
 
   function closeForm() {
     setForm(null)
-    setFailure('')
+    setFormError('')
   }
 
   async function copyAddress(address: string) {
-    setFailure('')
-    setSuccess('')
     try {
       await copyText(address)
-      setSuccess(t('网关地址已复制'))
+      setNotice({ kind: 'success', message: t('网关地址已复制') })
     } catch {
-      setFailure(t('剪贴板不可用，请手动复制网关地址。'))
+      setNotice({ kind: 'error', message: t('剪贴板不可用，请手动复制网关地址。') })
     }
   }
 
   async function change(row: GatewayAPI, remove = false) {
     if (busy) return
     if (remove && !window.confirm(t('确认删除「{0}」？', row.name))) return
-    setSuccess('')
     setBusy(true)
-    setFailure('')
+    setFormError('')
     try {
       if (remove && row.id) await adminApi.deleteAPI(token, row.id)
       else await adminApi.saveAPI(token, row)
       setForm(null)
       await reload()
     } catch (err) {
-      setFailure(err instanceof Error ? err.message : t('操作失败'))
+      const message = err instanceof Error ? err.message : t('操作失败')
+      if (remove) setNotice({ kind: 'error', message })
+      else setFormError(message)
     } finally {
       setBusy(false)
     }
@@ -55,16 +54,15 @@ export default function APIGateway() {
   return (
     <div className="space-y-4">
       <PageHeader title={t('API 网关')} description={t('在请求头、查询参数、表单或 JSON 中使用 {KEY}，网关会自动替换为真实密钥。')}
-        actions={<button type="button" className="btn btn-primary h-9 rounded-xl px-4 font-medium" disabled={busy || !!form} onClick={() => { setFailure(''); setForm(blank) }}>
+        actions={<button type="button" className="btn btn-primary h-9 rounded-xl px-4 font-medium" disabled={busy || !!form} onClick={() => { setFormError(''); setForm(blank) }}>
           <Plus size={15} />{t('添加 API')}
         </button>} />
-      <Alert>{form ? error : failure || error}</Alert>
-      <Alert kind="success">{success}</Alert>
+      <Alert>{error}</Alert>
       {gateway && <GenerateSkillDialog token={token} gateway={gateway}
         onClose={() => setGateway(null)}
         onGenerated={({ name }) => {
           setGateway(null)
-          setSuccess(t('已保存到公用 Skill「{0}」', name))
+          setNotice({ kind: 'success', message: t('已保存到公用 Skill「{0}」', name) })
         }} />}
       {form && <dialog className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-2xl border border-base-300/70 bg-base-100 text-base-content shadow-xl backdrop:bg-black/30 backdrop:backdrop-blur-[2px]" aria-labelledby="api-dialog-title"
         ref={dialog => { if (dialog && !dialog.open) dialog.showModal() }}
@@ -92,7 +90,7 @@ export default function APIGateway() {
             <span className="mb-1.5 block text-sm font-medium">API Key</span>
             <input className="input h-10 w-full rounded-xl border-base-300 shadow-none" type="password" autoComplete="new-password" required={!form.id} placeholder={form.id ? t('留空保留原密钥') : t('请输入 API Key')} value={form.key ?? ''} onChange={e => setForm({ ...form, key: e.target.value })} />
           </label>
-          <Alert>{failure}</Alert>
+          <Alert>{formError}</Alert>
           <div className="flex justify-end gap-2 border-t border-base-300/70 pt-5">
             <button type="button" className="btn h-10 rounded-xl border-base-300 bg-base-100 px-4 shadow-none" disabled={busy} onClick={closeForm}>{t('取消')}</button>
             <button className="btn btn-primary h-10 rounded-xl px-5" disabled={busy || !form.name.trim() || !form.endpoint.trim() || (!form.id && !form.key)}>{form.id ? t('保存') : t('添加 API')}</button>
@@ -145,13 +143,12 @@ export default function APIGateway() {
                       <td className="whitespace-nowrap py-4 pl-4 pr-6 text-right">
                         <div className="inline-flex items-center gap-1">
                           <button type="button" className="btn btn-ghost btn-circle btn-sm h-8 w-8 text-base-content/45 hover:bg-base-200 hover:text-base-content" title={t('生成 Skill')} aria-label={t('生成 Skill')} disabled={busy} onClick={() => {
-                            setFailure('')
-                            setSuccess('')
+                            setFormError('')
                             setGateway(row)
                           }}>
                             <Sparkles size={15} />
                           </button>
-                          <button type="button" className="btn btn-ghost btn-circle btn-sm h-8 w-8 text-base-content/45 hover:bg-base-200 hover:text-base-content" title={t('编辑 API')} aria-label={t('编辑 API')} disabled={busy} onClick={() => { setFailure(''); setForm(row) }}>
+                          <button type="button" className="btn btn-ghost btn-circle btn-sm h-8 w-8 text-base-content/45 hover:bg-base-200 hover:text-base-content" title={t('编辑 API')} aria-label={t('编辑 API')} disabled={busy} onClick={() => { setFormError(''); setForm(row) }}>
                             <Pencil size={15} />
                           </button>
                           <button type="button" className="btn btn-ghost btn-circle btn-sm h-8 w-8 text-base-content/40 hover:bg-error/10 hover:text-error" title={t('删除 API')} aria-label={t('删除 API')} disabled={busy} onClick={() => void change(row, true)}>
@@ -167,6 +164,7 @@ export default function APIGateway() {
           </div>
         )}
       </Panel>
+      {notice && <MessageDialog kind={notice.kind} message={notice.message} onClose={() => setNotice(null)} />}
     </div>
   )
 }
