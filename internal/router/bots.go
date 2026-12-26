@@ -39,11 +39,10 @@ func registerBotRoutes(api *gin.RouterGroup, ct *controllers.Ctx) {
 	g.DELETE("/:botID/routines/:routineID", ct.BotDeleteRoutine)
 	api.POST("/internal/runs/:runID/execute", ct.ExecuteBotRun)
 	api.POST("/internal/mcp", ct.BotMCP)
-	api.Handle("GET", "/internal/apis/:id/*path", ct.BotAPI)
-	api.POST("/internal/apis/:id/*path", ct.BotAPI)
-	api.PUT("/internal/apis/:id/*path", ct.BotAPI)
-	api.PATCH("/internal/apis/:id/*path", ct.BotAPI)
-	api.DELETE("/internal/apis/:id/*path", ct.BotAPI)
+	for _, method := range []string{"GET", "POST", "PUT", "PATCH", "DELETE"} {
+		api.Handle(method, "/internal/apis/:id", ct.BotAPI)
+		api.Handle(method, "/internal/apis/:id/", ct.BotAPI)
+	}
 	api.GET("/internal/mcp", ct.BotMCP)
 	api.DELETE("/internal/mcp", ct.BotMCP)
 }

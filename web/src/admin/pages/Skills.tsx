@@ -122,8 +122,8 @@ export function GenerateSkillDialog({ token, gateway, onClose, onGenerated }: { 
         </div>
         <form onSubmit={(event) => void submit(event)} className="grid gap-5 px-6 py-6">
           {gateway && <div className="rounded-xl border border-base-300/70 bg-base-200/30 px-4 py-3">
-            <div className="mb-1 text-xs text-base-content/55">{t("地址前缀")}</div>
-            <div className="break-all font-mono text-sm">{gateway.host}</div>
+            <div className="mb-1 text-xs text-base-content/55">{gateway.name}</div>
+            <div className="break-all font-mono text-sm">{gateway.endpoint}</div>
           </div>}
           <label className="block">
             <span className="mb-1.5 block text-sm font-medium">{t("Skill 名称")} <span className="font-normal text-base-content/40">{t("可选")}</span></span>

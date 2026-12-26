@@ -65,17 +65,17 @@ func TestAPIGateway(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			host := tc.name + ".example.invalid"
-			input := map[string]any{"host": host, "key": key}
+			input := map[string]any{"name": tc.name, "endpoint": host + "/" + tc.name, "key": key}
 			w := adminRequest(t, r, "PUT", admin, input)
 			if w.Code != 200 || strings.Contains(w.Body.String(), key) {
 				t.Fatal(w.Body.String())
 			}
 			var row models.GatewayAPI
-			if err := database.DB.Where("host = ?", "https://"+host).First(&row).Error; err != nil || row.Secret == key || row.Secret == "" {
+			if err := database.DB.Where("name = ?", tc.name).First(&row).Error; err != nil || row.Secret == key || row.Secret == "" {
 				t.Fatal("missing encrypted credential", err)
 			}
 			call := func(token string) int {
-				path := "/api/v1/internal/apis/" + row.ID + "/" + tc.name + "?q=hello"
+				path := "/api/v1/internal/apis/" + row.ID + "?q=hello"
 				body := ""
 				switch tc.name {
 				case "query":
@@ -102,7 +102,7 @@ func TestAPIGateway(t *testing.T) {
 			if tc.name == "redirect" {
 				expected = 502
 			}
-			if call("wrong") != 401 || call("{KEY}") != expected || call(row.Placeholder) != expected {
+			if call("wrong") != 401 || call("{KEY}") != expected {
 				t.Fatal("unexpected gateway status")
 			}
 			if adminRequest(t, r, "DELETE", admin+"/"+row.ID, nil).Code != 200 || call("{KEY}") != 401 {
@@ -112,44 +112,54 @@ func TestAPIGateway(t *testing.T) {
 	}
 }
 
-func TestGatewayPathPrefix(t *testing.T) {
+func TestGatewayFixedEndpoint(t *testing.T) {
 	r := testRouter(t)
 	if err := database.DB.AutoMigrate(&models.GatewayAPI{}); err != nil {
 		t.Fatal(err)
 	}
 	const admin = "/api/v1/admin/apis"
-	for _, host := range []string{"example.invalid/v1/../other", "example.invalid/v1%2Fsearch", "example.invalid/v1?key=test"} {
-		if adminRequest(t, r, "PUT", admin, map[string]string{"host": host, "key": "secret"}).Code != 400 {
-			t.Fatalf("accepted %s", host)
+	for _, address := range []string{"example.invalid/v1/../other", "example.invalid/v1%2Fsearch", "example.invalid/v1?key=test"} {
+		if adminRequest(t, r, "PUT", admin, map[string]string{"name": "test", "endpoint": address, "key": "secret"}).Code != 400 {
+			t.Fatal(address)
 		}
 	}
-	if adminRequest(t, r, "PUT", admin, map[string]string{"host": "example.invalid/v1/Search/", "key": "secret"}).Code != 200 {
-		t.Fatal("save prefix")
+	input := map[string]string{"endpoint": "example.invalid/v1/Search/", "key": "secret"}
+	if adminRequest(t, r, "PUT", admin, input).Code != 400 {
+		t.Fatal("missing name accepted")
+	}
+	input["name"] = "  文章搜索  "
+	if adminRequest(t, r, "PUT", admin, input).Code != 200 {
+		t.Fatal("save endpoint")
 	}
 	var row models.GatewayAPI
-	if err := database.DB.First(&row).Error; err != nil || row.Host != "https://example.invalid/v1/Search" {
-		t.Fatal("unexpected prefix", row.Host, err)
+	if err := database.DB.First(&row).Error; err != nil || row.Name != "文章搜索" || row.Endpoint != "https://example.invalid/v1/Search/" {
+		t.Fatal("unexpected endpoint", err)
 	}
 	previous := http.DefaultTransport
 	defer func() { http.DefaultTransport = previous }()
+	calls := 0
 	http.DefaultTransport = gatewayTransport(func(req *http.Request) (*http.Response, error) {
-		if req.URL.Host != "example.invalid" || req.URL.Path != "/v1/Search" && req.URL.Path != "/v1/Search/items" {
+		calls++
+		if req.URL.String() != row.Endpoint+"?q=hello" || req.Header.Get("X-Api-Key") != "secret" {
 			t.Errorf("unexpected upstream %s", req.URL)
 		}
 		return httptest.NewRecorder().Result(), nil
 	})
-	for _, suffix := range []string{"/v1/Search", "/v1/Search/items", "/v1/SearchExtra", "/v1/search", "/other", "/v1/Search/../other", "/v1/Search/%2e%2e/other", "/v1/Search/%252e%252e/other", "/v1/Search/..%2Fother", "/v1/Search/..%5cother", "/v1/Search//other"} {
-		req := httptest.NewRequest("GET", "/api/v1/internal/apis/"+row.ID+suffix, nil)
-		req.Header.Set("X-Api-Key", row.Placeholder)
+	for _, suffix := range []string{"", "/", "/items", "/v1/Search", "/../other", "/other"} {
+		req := httptest.NewRequest("GET", "/api/v1/internal/apis/"+row.ID+suffix+"?q=hello", nil)
+		req.Header.Set("X-Api-Key", "{KEY}")
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, req)
-		expected := 403
-		if suffix == "/v1/Search" || suffix == "/v1/Search/items" {
-			expected = 200
+		want := 404
+		if suffix == "" || suffix == "/" {
+			want = 200
 		}
-		if w.Code != expected {
-			t.Errorf("%s: got %d, want %d", suffix, w.Code, expected)
+		if w.Code != want {
+			t.Errorf("%q: got %d, want %d", suffix, w.Code, want)
 		}
+	}
+	if calls != 2 {
+		t.Fatalf("unexpected upstream calls %d", calls)
 	}
 }
 
@@ -165,7 +175,7 @@ func TestGatewaySharedSkillGeneration(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatal(w.Body.String())
 	}
-	w = adminRequest(t, r, "PUT", "/api/v1/admin/apis", map[string]string{"host": "search.invalid/v1/find", "key": "upstream-private-key"})
+	w = adminRequest(t, r, "PUT", "/api/v1/admin/apis", map[string]string{"name": "文章搜索", "endpoint": "search.invalid/v1/find", "key": "upstream-private-key"})
 	if w.Code != 200 {
 		t.Fatal(w.Body.String())
 	}
@@ -191,11 +201,11 @@ func TestGatewaySharedSkillGeneration(t *testing.T) {
 			io.WriteString(rec, `{"choices":[{"message":{"role":"assistant","content":"---\nname: regular-test\n---\nDraft"}}]}`)
 			return rec.Result(), nil
 		}
-		if system.Role != "system" || !strings.Contains(system.Content, "{KEY}") || !strings.Contains(system.Content, "/internal/apis/"+row.ID+"/v1/find") || strings.Contains(system.Content, "upstream-private-key") || strings.Contains(system.Content, row.Placeholder) {
+		if system.Role != "system" || !strings.Contains(system.Content, "{KEY}") || !strings.Contains(system.Content, "/internal/apis/"+row.ID) || strings.Contains(system.Content, "upstream-private-key") || !strings.Contains(system.Content, "文章搜索") {
 			t.Fatal("unexpected gateway prompt")
 		}
 		rec := httptest.NewRecorder()
-		content := "---\nname: find-articles\ndescription: 搜索文章\n---\ncurl -H 'X-API-Key: {KEY}' http://openbot-control:0/api/v1/internal/apis/" + row.ID + "/v1/find"
+		content := "---\nname: find-articles\ndescription: 搜索文章\n---\ncurl -H 'X-API-Key: {KEY}' http://openbot-control:0/api/v1/internal/apis/" + row.ID
 		json.NewEncoder(rec).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"role": "assistant", "content": content}}}})
 		return rec.Result(), nil
 	})
@@ -214,7 +224,7 @@ func TestGatewaySharedSkillGeneration(t *testing.T) {
 		t.Fatalf("generate: %d", code)
 	}
 	content, err := store.Read("find-articles", skills.MaxContent)
-	if err != nil || strings.Contains(content, row.Placeholder) || !strings.Contains(content, "{KEY}") {
+	if err != nil || !strings.Contains(content, row.ID) || !strings.Contains(content, "{KEY}") {
 		t.Fatal("missing gateway credential", err)
 	}
 	if err := store.Save("find-articles", "edited"); err != nil {

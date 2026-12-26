@@ -114,6 +114,7 @@ export const adminApi = {
 
 export interface GatewayAPI {
   id?: string
-  host: string
+  name: string
+  endpoint: string
   key?: string
 }

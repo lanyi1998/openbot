@@ -7,7 +7,7 @@ import { adminApi, type GatewayAPI } from '../api'
 import { useAdminStore } from '../store'
 import { Alert, CardHeader, EmptyState, LoadingState, PageHeader, Panel, useAdminLoad } from '../ui'
 
-const blank: GatewayAPI = { host: '' }
+const blank: GatewayAPI = { name: '', endpoint: '' }
 
 export default function APIGateway() {
   const token = useAdminStore(state => state.session!.token)
@@ -36,7 +36,7 @@ export default function APIGateway() {
 
   async function change(row: GatewayAPI, remove = false) {
     if (busy) return
-    if (remove && !window.confirm(t('确认删除「{0}」？', row.host))) return
+    if (remove && !window.confirm(t('确认删除「{0}」？', row.name))) return
     setSuccess('')
     setBusy(true)
     setFailure('')
@@ -74,15 +74,19 @@ export default function APIGateway() {
             <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><Globe size={18} /></span>
             <div>
               <h2 id="api-dialog-title" className="text-base font-semibold">{form.id ? t('编辑 API') : t('添加 API')}</h2>
-              <p className="mt-0.5 text-sm text-base-content/55">{t('仅允许访问配置的路径及其子路径。')}</p>
+              <p className="mt-0.5 text-sm text-base-content/55">{t('每个网关地址只转发到指定的 API 地址。')}</p>
             </div>
           </div>
           <button type="button" className="btn btn-circle btn-ghost btn-sm text-base-content/50" disabled={busy} onClick={closeForm} aria-label={t('关闭')}><X size={18} /></button>
         </div>
         <form className="grid gap-5 px-6 py-6" onSubmit={event => { event.preventDefault(); void change(form) }}>
           <label className="block">
-            <span className="mb-1.5 block text-sm font-medium">{t('地址前缀')}</span>
-            <input className="input h-10 w-full rounded-xl border-base-300 shadow-none" autoFocus required placeholder="https://api.example.com/v1/search" value={form.host} onChange={e => setForm({ ...form, host: e.target.value })} />
+            <span className="mb-1.5 block text-sm font-medium">{t('API 名称')}</span>
+            <input className="input h-10 w-full rounded-xl border-base-300 shadow-none" autoFocus required maxLength={100} placeholder={t('例如文章搜索')} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
+          </label>
+          <label className="block">
+            <span className="mb-1.5 block text-sm font-medium">{t('API 地址')}</span>
+            <input className="input h-10 w-full rounded-xl border-base-300 shadow-none" required placeholder="https://api.example.com/v1/search" value={form.endpoint} onChange={e => setForm({ ...form, endpoint: e.target.value })} />
           </label>
           <label className="block">
             <span className="mb-1.5 block text-sm font-medium">API Key</span>
@@ -91,7 +95,7 @@ export default function APIGateway() {
           <Alert>{failure}</Alert>
           <div className="flex justify-end gap-2 border-t border-base-300/70 pt-5">
             <button type="button" className="btn h-10 rounded-xl border-base-300 bg-base-100 px-4 shadow-none" disabled={busy} onClick={closeForm}>{t('取消')}</button>
-            <button className="btn btn-primary h-10 rounded-xl px-5" disabled={busy || !form.host.trim() || (!form.id && !form.key)}>{form.id ? t('保存') : t('添加 API')}</button>
+            <button className="btn btn-primary h-10 rounded-xl px-5" disabled={busy || !form.name.trim() || !form.endpoint.trim() || (!form.id && !form.key)}>{form.id ? t('保存') : t('添加 API')}</button>
           </div>
         </form>
       </dialog>}
@@ -107,7 +111,7 @@ export default function APIGateway() {
             <table className="w-full min-w-[680px] table-fixed text-sm">
               <thead>
                 <tr className="whitespace-nowrap border-y border-base-300/70 bg-base-200/30 text-left text-[11px] font-medium uppercase tracking-wider text-base-content/45">
-                  <th scope="col" className="w-[31%] py-3 pl-6 pr-4">{t('地址前缀')}</th>
+                  <th scope="col" className="w-[31%] py-3 pl-6 pr-4">{t('API 名称')}</th>
                   <th scope="col" className="px-4 py-3">{t('网关地址')}</th>
                   <th scope="col" className="w-28 px-4 py-3">{t('占位 Key')}</th>
                   <th scope="col" className="w-40 py-3 pl-4 pr-6 text-right">{t('操作')}</th>
@@ -115,16 +119,15 @@ export default function APIGateway() {
               </thead>
               <tbody className="divide-y divide-base-300/70">
                 {data.apis.map(row => {
-                  const upstream = new URL(row.host)
-                  const address = data.baseUrl + '/' + row.id + upstream.pathname
+                  const address = data.baseUrl + '/' + row.id
                   return (
                     <tr key={row.id} className="transition-colors hover:bg-base-200/30">
                       <td className="py-4 pl-6 pr-4">
                         <div className="flex items-center gap-3">
                           <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><Globe size={16} strokeWidth={1.8} /></span>
-                          <div className="min-w-0" title={row.host}>
-                            <div className="truncate font-medium">{upstream.host}</div>
-                            <div className="mt-0.5 truncate font-mono text-xs text-base-content/45">{upstream.pathname}</div>
+                          <div className="min-w-0" title={row.endpoint}>
+                            <div className="truncate font-medium">{row.name}</div>
+                            <div className="mt-0.5 truncate font-mono text-xs text-base-content/45">{row.endpoint}</div>
                           </div>
                         </div>
                       </td>

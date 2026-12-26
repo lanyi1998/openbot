@@ -1,8 +1,8 @@
 package models
 
 type GatewayAPI struct {
-	ID          string `gorm:"primaryKey;size:36" json:"id"`
-	Host        string `json:"host"`
-	Placeholder string `gorm:"uniqueIndex;size:36" json:"-"`
-	Secret      string `json:"-"`
+	ID       string `gorm:"primaryKey;size:36" json:"id"`
+	Name     string `gorm:"size:100" json:"name"`
+	Endpoint string `gorm:"column:host" json:"endpoint"`
+	Secret   string `json:"-"`
 }

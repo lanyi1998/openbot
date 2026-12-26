@@ -29,7 +29,7 @@ func gatewayBaseURL() string {
 
 func (ct *Ctx) AdminAPIList(c *gin.Context) {
 	var rows []models.GatewayAPI
-	if database.GetDB().Order("host").Find(&rows).Error != nil {
+	if database.GetDB().Order("name, host").Find(&rows).Error != nil {
 		adminFail(c, 500, "加载 API 失败")
 		return
 	}
@@ -56,35 +56,38 @@ func (ct *Ctx) AdminAPISave(c *gin.Context) {
 		return
 	}
 	row := input.GatewayAPI
-	row.Host = strings.TrimSpace(row.Host)
-	if !strings.Contains(row.Host, "://") {
-		row.Host = "https://" + row.Host
-	}
-	u, err := url.Parse(row.Host)
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || !validGatewayPath(u) || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || len(row.Host) > 2048 || len(input.Key) > 8192 || strings.ContainsAny(input.Key, "\r\n") {
-		adminFail(c, 400, "请填写 HTTPS 地址前缀和 API Key")
+	row.Name = strings.TrimSpace(row.Name)
+	if row.Name == "" || len([]rune(row.Name)) > 100 {
+		adminFail(c, 400, "请填写 1–100 字的 API 名称")
 		return
 	}
-	row.Host = "https://" + strings.ToLower(u.Host) + strings.TrimSuffix(u.EscapedPath(), "/")
+	row.Endpoint = strings.TrimSpace(row.Endpoint)
+	if !strings.Contains(row.Endpoint, "://") {
+		row.Endpoint = "https://" + row.Endpoint
+	}
+	u, err := url.Parse(row.Endpoint)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || !validGatewayPath(u) || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || len(row.Endpoint) > 2048 || len(input.Key) > 8192 || strings.ContainsAny(input.Key, "\r\n") {
+		adminFail(c, 400, "请填写完整的 HTTPS API 地址和 API Key")
+		return
+	}
+	u.Host = strings.ToLower(u.Host)
+	row.Endpoint = u.String()
 	db := database.GetDB()
 	create := row.ID == ""
 	if create {
 		row.ID = uuid.NewString()
-		row.Placeholder = uuid.NewString()
 	} else {
 		var old models.GatewayAPI
 		if db.Where("id = ?", row.ID).First(&old).Error != nil {
 			adminFail(c, 404, "API 不存在")
 			return
 		}
-		row.Placeholder = old.Placeholder
 		row.Secret = old.Secret
-		if row.Host != old.Host {
-			previous, err := url.Parse(old.Host)
+		if row.Endpoint != old.Endpoint {
+			previous, err := url.Parse(old.Endpoint)
 			if err != nil || previous.Host != u.Host {
 				row.Secret = ""
 			}
-			row.Placeholder = uuid.NewString()
 		}
 	}
 	if input.Key != "" {
@@ -126,7 +129,12 @@ var gatewayClient = &http.Client{
 func (ct *Ctx) BotAPI(c *gin.Context) {
 	var row models.GatewayAPI
 	if database.GetDB().Where("id = ?", c.Param("id")).First(&row).Error != nil {
-		c.Status(401)
+		c.Status(http.StatusUnauthorized)
+		return
+	}
+	target, err := url.Parse(row.Endpoint)
+	if err != nil || target.Scheme != "https" || target.Host == "" || target.User != nil {
+		c.Status(http.StatusInternalServerError)
 		return
 	}
 	const limit = 8 << 20
@@ -138,12 +146,6 @@ func (ct *Ctx) BotAPI(c *gin.Context) {
 	query, err := url.ParseQuery(c.Request.URL.RawQuery)
 	if err != nil {
 		c.Status(400)
-		return
-	}
-	// Older Skills used a per-API UUID as the marker.
-	legacy := row.Placeholder
-	if legacy == "" || row.Host == "" {
-		c.Status(401)
 		return
 	}
 	key, err := credentials.Decrypt(config.GlobalConfig.Jwt.Secret, "openbot-api-v1:"+row.ID, row.Secret)
@@ -160,7 +162,7 @@ func (ct *Ctx) BotAPI(c *gin.Context) {
 		}
 		for _, value := range values {
 			raw := strings.TrimPrefix(value, "Bearer ")
-			if raw == gatewayMarker || raw == legacy {
+			if raw == gatewayMarker {
 				value = strings.Replace(value, raw, key, 1)
 				found = true
 			} else if name != "Content-Type" && name != "Accept" {
@@ -169,7 +171,7 @@ func (ct *Ctx) BotAPI(c *gin.Context) {
 			headers.Add(name, value)
 		}
 	}
-	if replaceParams(query, legacy, key) {
+	if replaceParams(query, key) {
 		found = true
 	}
 	media, _, _ := mime.ParseMediaType(c.GetHeader("Content-Type"))
@@ -180,14 +182,13 @@ func (ct *Ctx) BotAPI(c *gin.Context) {
 			c.Status(400)
 			return
 		}
-		if replaceParams(form, legacy, key) {
+		if replaceParams(form, key) {
 			found = true
 			body = []byte(form.Encode())
 		}
 	case "application/json":
 		marker, _ := json.Marshal(gatewayMarker)
-		oldMarker, _ := json.Marshal(legacy)
-		if bytes.Contains(body, marker) || bytes.Contains(body, oldMarker) {
+		if bytes.Contains(body, marker) {
 			if !json.Valid(body) {
 				c.Status(400)
 				return
@@ -195,25 +196,12 @@ func (ct *Ctx) BotAPI(c *gin.Context) {
 			encoded, _ := json.Marshal(key)
 			found = true
 			body = bytes.ReplaceAll(body, marker, encoded)
-			body = bytes.ReplaceAll(body, oldMarker, encoded)
 		}
 	}
 	if !found {
 		c.Status(401)
 		return
 	}
-	target, err := url.Parse(row.Host)
-	if err != nil || target.Scheme != "https" || target.Host == "" {
-		c.Status(500)
-		return
-	}
-	requestPath := c.Param("path")
-	if !validGatewayPath(c.Request.URL) || requestPath != target.Path && !strings.HasPrefix(requestPath, target.Path+"/") {
-		c.Status(http.StatusForbidden)
-		return
-	}
-	target.Path = requestPath
-	_, target.RawPath, _ = strings.Cut(c.Request.URL.EscapedPath(), "/internal/apis/"+row.ID)
 	target.RawQuery = query.Encode()
 	req, err := http.NewRequestWithContext(c.Request.Context(), c.Request.Method, target.String(), bytes.NewReader(body))
 	if err != nil {
@@ -238,11 +226,11 @@ func (ct *Ctx) BotAPI(c *gin.Context) {
 	c.Data(resp.StatusCode, resp.Header.Get("Content-Type"), bytes.ReplaceAll(data, []byte(key), []byte(gatewayMarker)))
 }
 
-func replaceParams(params url.Values, legacy, key string) bool {
+func replaceParams(params url.Values, key string) bool {
 	found := false
 	for _, values := range params {
 		for i, value := range values {
-			if value == gatewayMarker || value == legacy {
+			if value == gatewayMarker {
 				values[i] = key
 				found = true
 			}
