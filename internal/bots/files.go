@@ -2,6 +2,7 @@ package bots
 
 import (
 	"errors"
+	"hash/maphash"
 	"io"
 	"mime"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"project/internal/localfiles"
@@ -25,6 +27,15 @@ type BotFileEntry struct {
 	Directory  bool      `json:"directory"`
 	Size       int64     `json:"size,omitempty"`
 	ModifiedAt time.Time `json:"modifiedAt,omitempty"`
+}
+
+// Serialize version checks and mutations across browser uploads, workspace tools
+// and WebDAV in the Controller. A bounded set of locks avoids retaining group IDs.
+var fileLocks [128]sync.Mutex
+var fileLockSeed = maphash.MakeSeed()
+
+func (m FileManager) writeLock() *sync.Mutex {
+	return &fileLocks[maphash.String(fileLockSeed, m.root)%uint64(len(fileLocks))]
 }
 
 type FileManager struct {
@@ -57,11 +68,15 @@ func botFilesAt(dataRoot string, bot models.Bot, scope string) (FileManager, err
 }
 
 func GroupFiles(group models.GroupChat) (FileManager, error) {
+	return groupFilesAt(controlDataPath, group)
+}
+
+func groupFilesAt(dataRoot string, group models.GroupChat) (FileManager, error) {
 	if !validGroupID(group.ID) {
 		return FileManager{}, ErrInvalid
 	}
 	rel := path.Join("runtime", "users", strconv.FormatUint(group.UserID, 10), "groups", group.ID)
-	root := filepath.Join(controlDataPath, filepath.FromSlash(rel))
+	root := filepath.Join(dataRoot, filepath.FromSlash(rel))
 	return FileManager{root: root, store: workspace.Store{Path: root}}, nil
 }
 
@@ -137,6 +152,13 @@ func (m FileManager) Open(name string) (*os.File, os.FileInfo, error) {
 }
 
 func (m FileManager) Upload(dir, relative string, source io.Reader, limit int64) (BotFileEntry, error) {
+	lock := m.writeLock()
+	lock.Lock()
+	defer lock.Unlock()
+	return m.upload(dir, relative, source, limit)
+}
+
+func (m FileManager) upload(dir, relative string, source io.Reader, limit int64) (BotFileEntry, error) {
 	if err := m.ensureRoot(); err != nil {
 		return BotFileEntry{}, err
 	}
@@ -176,6 +198,13 @@ func (m FileManager) Upload(dir, relative string, source io.Reader, limit int64)
 }
 
 func (m FileManager) Delete(name string) error {
+	lock := m.writeLock()
+	lock.Lock()
+	defer lock.Unlock()
+	return m.delete(name)
+}
+
+func (m FileManager) delete(name string) error {
 	if err := m.ensureRoot(); err != nil {
 		return err
 	}

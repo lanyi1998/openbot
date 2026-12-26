@@ -64,13 +64,16 @@ func (s *Scheduler) callViewImage(ctx context.Context, run models.BotRun, raw st
 		if gc == nil {
 			return "Group workspace is only available inside a group chat.", nil
 		}
-		exporter, ok := s.Runtime.(interface {
-			ExportGroupFile(context.Context, models.Bot, string, string, io.Writer) error
-		})
-		if !ok {
-			return "Image viewing is not available in this runtime.", nil
+		files, err := s.authorizedGroupFiles(ctx, gc.exec, gc.bot)
+		if err != nil {
+			return "", err
 		}
-		exportErr = exporter.ExportGroupFile(ctx, bot, gc.exec.group.ID, input.Path, &output)
+		file, _, err := files.Open(input.Path)
+		if err != nil {
+			return "", err
+		}
+		defer file.Close()
+		_, exportErr = io.Copy(&output, io.LimitReader(file, maxViewImageBytes+1))
 	} else {
 		exportErr = runtime.ExportAttachment(ctx, bot, input.Scope, input.Path, &output)
 	}

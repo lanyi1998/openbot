@@ -5,19 +5,15 @@ import (
 	"encoding/json"
 	"io"
 	"os"
-	"path"
 	"strings"
 
 	"project/internal/workspace"
-
-	"github.com/google/uuid"
 )
 
 type fileTransfer struct {
-	Scope   string `json:"scope"`
-	GroupID string `json:"group_id,omitempty"`
-	Path    string `json:"path"`
-	Size    int64  `json:"size,omitempty"`
+	Scope string `json:"scope"`
+	Path  string `json:"path"`
+	Size  int64  `json:"size,omitempty"`
 }
 
 func attachmentCommand(command string) error {
@@ -46,12 +42,6 @@ func attachmentCommand(command string) error {
 			store = workspace.Store{Path: "/workspace/deliverables"}
 		case "shared":
 			store = workspace.Store{Path: "/workspace/shared"}
-		case "group":
-			parsed, err := uuid.Parse(request.GroupID)
-			if err != nil || parsed.String() != request.GroupID {
-				return workspace.ErrInvalid
-			}
-			store = workspace.Store{Path: path.Join("/workspace/groups", request.GroupID)}
 		default:
 			return workspace.ErrInvalid
 		}

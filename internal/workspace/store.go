@@ -28,7 +28,6 @@ type Entry struct {
 type Request struct {
 	Action  string `json:"action"`
 	Scope   string `json:"scope"`
-	GroupID string `json:"group_id,omitempty"`
 	Path    string `json:"path"`
 	Content string `json:"content,omitempty"`
 }
@@ -127,7 +126,12 @@ func (s Store) list(name string, limit int) ([]Entry, error) {
 }
 
 func (s Store) Open(name string) (*os.File, error) {
-	name, err := relative(name, false)
+	return s.OpenEntry(name, false)
+}
+
+// OpenEntry applies the workspace's path and symlink checks to WebDAV directories too.
+func (s Store) OpenEntry(name string, allowDir bool) (*os.File, error) {
+	name, err := relative(name, allowDir)
 	if err != nil {
 		return nil, err
 	}
@@ -140,7 +144,10 @@ func (s Store) Open(name string) (*os.File, error) {
 		return nil, err
 	}
 	info, err := root.Lstat(name)
-	if err != nil || !info.Mode().IsRegular() {
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() && !(allowDir && info.IsDir()) {
 		return nil, ErrInvalid
 	}
 	file, err := root.Open(name)

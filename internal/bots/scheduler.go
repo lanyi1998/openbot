@@ -35,21 +35,23 @@ type activeGroupRun struct {
 }
 
 type activeGroupTurn struct {
-	ctx      context.Context
-	token    string
-	bot      models.Bot
-	messages []llm.Message
-	output   *replyOutput
-	exec     *groupExecution
-	files    []models.GroupAttachment
-	kind     string
-	turnID   string
-	depth    int
-	mu       sync.Mutex
-	started  bool
-	result   string
-	usage    llm.Usage
-	err      error
+	fileToken string
+	fileCtx   context.Context
+	ctx       context.Context
+	token     string
+	bot       models.Bot
+	messages  []llm.Message
+	output    *replyOutput
+	exec      *groupExecution
+	files     []models.GroupAttachment
+	kind      string
+	turnID    string
+	depth     int
+	mu        sync.Mutex
+	started   bool
+	result    string
+	usage     llm.Usage
+	err       error
 }
 
 type Scheduler struct {
@@ -439,7 +441,7 @@ func (s *Scheduler) release(botID string) {
 
 func (s *Scheduler) executeContainer(ctx context.Context, bot models.Bot, run models.BotRun, token string) {
 	defer s.release(bot.ID)
-	ctx = withRuntimeKey(ctx, run.ID)
+
 	err := s.Runtime.Run(ctx, bot, Bootstrap{URL: "/api/v1/internal/runs/" + run.ID + "/execute", Token: token})
 	if err != nil {
 		if errors.Is(err, ErrCleanupPending) {
@@ -580,7 +582,6 @@ func (s *Scheduler) Execute(ctx context.Context, runID, token string, skills []s
 	run := active.run
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	ctx = withRuntimeKey(ctx, run.ID)
 	stop := context.AfterFunc(active.ctx, cancel)
 	defer stop()
 	// A run can incur one inference sequence, even if a credential is replayed.

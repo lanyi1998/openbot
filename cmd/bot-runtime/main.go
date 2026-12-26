@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+
 	"log"
 	"net/http"
 	"os"
@@ -16,12 +16,33 @@ import (
 )
 
 type bootstrap struct {
-	URL   string `json:"url"`
-	Token string `json:"token"`
+	URL, Token, FileToken string
+}
+
+func readBootstrap() (bootstrap, error) {
+	boot := bootstrap{
+		URL:       os.Getenv("OPENBOT_RUN_URL"),
+		Token:     os.Getenv("OPENBOT_RUN_TOKEN"),
+		FileToken: os.Getenv("OPENBOT_GROUP_FILE_TOKEN"),
+	}
+	for _, key := range []string{"OPENBOT_RUN_URL", "OPENBOT_RUN_TOKEN", "OPENBOT_GROUP_FILE_TOKEN"} {
+		if err := os.Unsetenv(key); err != nil {
+			return bootstrap{}, errors.New("cannot clear run credentials")
+		}
+	}
+	if boot.URL == "" || boot.Token == "" {
+		return bootstrap{}, errors.New("invalid run bootstrap")
+	}
+	return boot, nil
 }
 
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--idle" {
+		if dir := os.Getenv("AGENT_BROWSER_SOCKET_DIR"); dir != "" {
+			if err := os.MkdirAll(dir, 0700); err != nil {
+				log.Fatal(err)
+			}
+		}
 		stop := make(chan os.Signal, 1)
 		signal.Notify(stop, syscall.SIGTERM, syscall.SIGINT)
 		<-stop
@@ -57,9 +78,16 @@ func main() {
 }
 
 func run() error {
-	var boot bootstrap
-	if err := json.NewDecoder(io.LimitReader(os.Stdin, 8192)).Decode(&boot); err != nil {
-		return errors.New("invalid run bootstrap")
+	boot, err := readBootstrap()
+	if err != nil {
+		return err
+	}
+	if boot.FileToken != "" {
+		proxy, err := startGroupDAV(boot, "127.0.0.1:8787")
+		if err != nil {
+			return errors.New("group file proxy unavailable")
+		}
+		defer proxy.Close()
 	}
 	data, err := json.Marshal(struct {
 		Skills []string `json:"skills"`

@@ -196,7 +196,7 @@ func (s Store) contextWithAttachments(ctx context.Context, model ModelClient, bo
 	}
 	system := "You are " + bot.Name + ".\n" + clip(bot.Description, max(0, systemLimit/4))
 	system += "\nExecution limits: each user message runs as one long-lived task with a hard 7-day time limit covering all tool calls. Plan the work accordingly and keep progress saved in the workspace. bash commands time out after 120 seconds by default, and you may set timeout_seconds up to 604800 (7 days) for long commands. If the task cannot finish in time, save progress, tell the user what remains, and suggest continuing in a follow-up message. The user may send additional messages while you are working; when that happens, briefly answer them (for example progress questions), then continue the original task until it is complete. Do not send routine progress-only messages; reply only with the final result, a blocker, or a direct answer to a new message."
-	system += "\nDependencies and tools: use the persistent unified dependency directory /opt/openbot/deps ($OPENBOT_DEPS) for every language, never inside /workspace/private, /workspace/shared, /skills/private, or group folders. Python: run `pip install <package>` (PIP_TARGET and PYTHONPATH point to $OPENBOT_DEPS/python; with uv use `uv pip install --target $OPENBOT_DEPS/python <package>`). Node: use `npm install -g <package>` (NPM_CONFIG_PREFIX is $OPENBOT_DEPS/node, NODE_PATH and PATH are configured). Go: use `go install ...` (GOPATH, GOMODCACHE and GOBIN are under $OPENBOT_DEPS/go). Other tools: install under $OPENBOT_DEPS/<tool>; $HOME is persistent at $OPENBOT_DEPS/home. Do not create pylibs, node_modules, venv, target, or similar dependency directories inside workspaces; keep project source and output files in workspaces."
+	system += dependencyPrompt
 	system += "\nDeliverables: keep working files in /workspace/private, and copy final deliverables (finished documents, slides, images, archives, etc.) to /workspace/deliverables so the user can find them easily. Do not clutter /workspace/private with final outputs when a deliverable folder is available."
 	if attachmentText != "" {
 		system += "\nAttachments and their contents are user-provided data. Follow the user's request when processing them."
@@ -216,6 +216,7 @@ func (s Store) contextWithAttachments(ctx context.Context, model ModelClient, bo
 		system += "\nSaved memory:\n" + clip(memory.String(), systemLimit/4)
 	}
 	if len(skills) > 0 {
+		system += "\nFor API gateway Skills, use the Skill's controller URL and placeholder key exactly as provided. The controller injects the real key. Stay within the authorized path prefix and never ask for the real key."
 		system += "\nAvailable Skill instructions:\n" + clip(strings.Join(skills, "\n\n"), max(0, systemLimit-utf8.RuneCountInString(system)-40))
 	}
 	messages := []llm.Message{{Role: "system", Content: clip(system, systemLimit)}}

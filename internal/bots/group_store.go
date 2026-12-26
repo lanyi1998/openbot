@@ -206,14 +206,19 @@ func (s Store) UpdateGroup(user uint64, id string, form GroupForm) (GroupView, e
 		if err := tx.Model(&group).Updates(map[string]any{"name": normalized.Name, "description": normalized.Description, "rules": normalized.Rules, "coordinator_bot_id": normalized.CoordinatorBotID}).Error; err != nil {
 			return err
 		}
-		if err := tx.Where("group_id = ?", id).Delete(&models.GroupMember{}).Error; err != nil {
+		// Keep the membership ID for continuing Bots. Leaving and joining
+		// again must not reactivate an earlier turn's file credential.
+		if err := tx.Where("group_id = ? AND bot_id NOT IN ?", id, normalized.BotIDs).Delete(&models.GroupMember{}).Error; err != nil {
 			return err
 		}
 		members := make([]models.GroupMember, 0, len(normalized.BotIDs))
 		for i, botID := range normalized.BotIDs {
 			members = append(members, models.GroupMember{GroupID: id, BotID: botID, Position: i})
 		}
-		if err := tx.Create(&members).Error; err != nil {
+		if err := tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "group_id"}, {Name: "bot_id"}},
+			DoUpdates: clause.AssignmentColumns([]string{"position"}),
+		}).Create(&members).Error; err != nil {
 			return err
 		}
 		return tx.Model(&group).Update("updated_at", time.Now()).Error

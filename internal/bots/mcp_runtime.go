@@ -12,6 +12,10 @@ import (
 	"project/internal/models"
 )
 
+func ControlURL(port int, path string) string {
+	return fmt.Sprintf("http://%s:%d%s", controlHostAlias, port, path)
+}
+
 type mcpRuntime interface {
 	MCPList(context.Context, models.Bot, string) ([]llm.Tool, error)
 	MCPCall(context.Context, models.Bot, string, llm.ToolCall) (string, error)
@@ -26,9 +30,9 @@ func (d *DockerRuntime) mcpRequest(ctx context.Context, bot models.Bot, command 
 	if !exists {
 		return response, errors.New("Bot container unavailable")
 	}
-	request.Endpoint = fmt.Sprintf("http://%s:%d/api/v1/internal/mcp", controlHostAlias, d.Port)
+	request.Endpoint = ControlURL(d.Port, "/api/v1/internal/mcp")
 	var output bytes.Buffer
-	err = d.execRuntime(ctx, d.runtimeContainerName(ctx, bot), []string{"/usr/local/bin/openbot-runtime", command}, request, &output)
+	err = d.execRuntime(ctx, d.containerName(bot), []string{"/usr/local/bin/openbot-runtime", command}, request, &output)
 	if err != nil {
 		return response, err
 	}

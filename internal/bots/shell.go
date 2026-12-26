@@ -26,8 +26,10 @@ type shellRuntime interface {
 	Shell(context.Context, models.Bot, string, int) (string, error)
 }
 
+const dependencyPrompt = "\nDependencies and tools: Run commands as the ordinary bot user. Install user tools under the persistent $HOME (use ~/.local/bin for commands), outside workspaces. For system packages, use passwordless sudo -n for installation (sudo -n apt-get update && sudo -n apt-get install -y <package>). Installed packages and $HOME survive tasks for this Bot, but are reset when its runtime image is upgraded. Never run ordinary tasks with sudo."
+
 func shellTools() []llm.Tool {
-	return []llm.Tool{functionTool("bash", "Run a bash command inside this Bot's container. The default working directory is /workspace/private (persistent, files can be sent with send_file). /workspace/deliverables is for final deliverable files, /workspace/shared is shared with the same user's other Bots, /skills is read-only shared skills. The container has agent-browser (Chrome), python3, uv, node, npm, git, curl, jq, ffmpeg, imagemagick, pandoc and standard Unix tools. Output is limited, so pipe long output or write files instead. Dependencies and language packages belong in the persistent unified directory /opt/openbot/deps ($OPENBOT_DEPS), never inside workspaces: Python (pip install), Node (npm install -g), Go (go install) are preconfigured to use it, and $HOME is persistent there too; do not create pylibs, node_modules, venv, target or similar dependency folders in workspace folders.",
+	return []llm.Tool{functionTool("bash", "Run a bash command inside this Bot's container. The default working directory is /workspace/private (persistent, files can be sent with send_file). /workspace/deliverables is for final deliverable files, /workspace/shared is shared with the same user's other Bots, /skills is read-only shared skills. The container has agent-browser (Chrome), python3, uv, node, npm, git, curl, jq, ffmpeg, imagemagick, pandoc and standard Unix tools. Output is limited, so pipe long output or write files instead."+dependencyPrompt,
 		map[string]any{
 			"command":         map[string]any{"type": "string", "description": "Bash command to execute"},
 			"timeout_seconds": map[string]any{"type": "integer", "description": "Timeout in seconds (default 120, maximum 604800 / 7 days)"},
@@ -81,11 +83,11 @@ func (d *DockerRuntime) Shell(ctx context.Context, bot models.Bot, command strin
 	if !exists {
 		return "", errors.New("Bot container unavailable")
 	}
-	script := "DEPS=\"${OPENBOT_DEPS:-/opt/openbot/deps}\"; mkdir -p \"$HOME\" \"$DEPS/python\" \"$DEPS/node\" \"$DEPS/go\" \"$DEPS/cargo\" \"$DEPS/rustup\" \"$DEPS/gems\" \"$DEPS/composer\" \"$DEPS/bin\" /tmp/openbot-browser /tmp/uv-cache /tmp/npm-cache /tmp/pip-cache /tmp/go-cache 2>/dev/null; " + command
-	process, err := d.Client.ExecCreate(ctx, d.runtimeContainerName(ctx, bot), client.ExecCreateOptions{
+
+	process, err := d.Client.ExecCreate(ctx, d.containerName(bot), client.ExecCreateOptions{
 		User:         "10001:10001",
 		WorkingDir:   "/workspace/private",
-		Cmd:          []string{"timeout", "-k", "5", strconv.Itoa(timeout), "bash", "-lc", script},
+		Cmd:          []string{"timeout", "-k", "5", strconv.Itoa(timeout), "bash", "-lc", command},
 		AttachStdout: true,
 		AttachStderr: true,
 	})

@@ -5,11 +5,8 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path"
 
 	"project/internal/workspace"
-
-	"github.com/google/uuid"
 )
 
 func workspaceCommand() error {
@@ -25,12 +22,6 @@ func workspaceCommand() error {
 		store = workspace.Store{Path: "/workspace/deliverables"}
 	case "shared":
 		store = workspace.Store{Path: "/workspace/shared"}
-	case "group":
-		parsed, err := uuid.Parse(request.GroupID)
-		if err != nil || parsed.String() != request.GroupID {
-			return workspace.ErrInvalid
-		}
-		store = workspace.Store{Path: path.Join("/workspace/groups", request.GroupID)}
 	default:
 		return workspace.ErrInvalid
 	}

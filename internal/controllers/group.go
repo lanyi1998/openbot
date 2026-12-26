@@ -357,3 +357,11 @@ func (ct *Ctx) ExecuteGroupTurn(c *gin.Context) {
 		c.Status(http.StatusNoContent)
 	}
 }
+
+func (ct *Ctx) GroupDAV(c *gin.Context) {
+	if ct.BotScheduler == nil {
+		c.Status(http.StatusUnauthorized)
+		return
+	}
+	ct.BotScheduler.ServeGroupDAV(c.Writer, c.Request, c.Param("turnID"), c.Param("filepath"))
+}

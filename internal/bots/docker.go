@@ -24,12 +24,18 @@ import (
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/network"
 	"github.com/moby/moby/client"
-	"gorm.io/gorm"
 )
 
 type Bootstrap struct {
-	URL   string `json:"url"`
-	Token string `json:"token"`
+	URL, Token, FileToken string
+}
+
+func (boot Bootstrap) execEnv() []string {
+	env := []string{"OPENBOT_RUN_URL=" + boot.URL, "OPENBOT_RUN_TOKEN=" + boot.Token}
+	if boot.FileToken != "" {
+		env = append(env, "OPENBOT_GROUP_FILE_TOKEN="+boot.FileToken)
+	}
+	return env
 }
 
 type Runtime interface {
@@ -40,7 +46,6 @@ type Runtime interface {
 
 type DockerRuntime struct {
 	Client           *client.Client
-	DB               *gorm.DB
 	ControlContainer string
 	HostMode         bool
 	Image            string
@@ -50,6 +55,7 @@ type DockerRuntime struct {
 	ImageBuildRoot   string
 	imageBuilder     runtimeImageBuilder
 	provision        sync.Mutex
+	activeContainers sync.Map // Bot ID -> channel closed once its container has stopped
 	imageMu          sync.RWMutex
 	imageStatus      RuntimeCheck
 	imageMaintenance sync.Mutex
@@ -70,14 +76,6 @@ func (d *DockerRuntime) namespace() string {
 	return "openbot"
 }
 func (d *DockerRuntime) containerName(bot models.Bot) string { return d.namespace() + "-bot-" + bot.ID }
-
-func (d *DockerRuntime) runtimeContainerName(ctx context.Context, bot models.Bot) string {
-	name := d.containerName(bot)
-	if key := runtimeKeyFrom(ctx); key != "" {
-		return name + "-" + key
-	}
-	return name
-}
 
 func (d *DockerRuntime) removeContainer(ctx context.Context, name string) error {
 	_, err := d.Client.ContainerRemove(ctx, name, client.ContainerRemoveOptions{Force: true})
@@ -119,38 +117,23 @@ func verifyLabels(actual map[string]string, expected string) error {
 	return nil
 }
 
-func (d *DockerRuntime) groupsForBot(bot models.Bot) ([]string, error) {
-	if d.DB == nil {
-		return nil, nil
-	}
-	var ids []string
-	if err := d.DB.Table("group_members AS gm").
-		Joins("JOIN group_chats AS gc ON gc.id = gm.group_id").
-		Where("gm.bot_id = ? AND gc.user_id = ?", bot.ID, bot.UserID).
-		Order("gm.group_id").Pluck("gm.group_id", &ids).Error; err != nil {
-		return nil, err
-	}
-	result := make([]string, 0, len(ids))
-	for _, id := range ids {
-		if validGroupID(id) {
-			result = append(result, id)
-		}
-	}
-	return result, nil
+func (d *DockerRuntime) inspectContainer(ctx context.Context, bot models.Bot) (bool, error) {
+	actual, err := d.botContainer(ctx, bot)
+	return actual != nil, err
 }
 
-func (d *DockerRuntime) inspectContainer(ctx context.Context, bot models.Bot) (bool, error) {
-	result, err := d.Client.ContainerInspect(ctx, d.runtimeContainerName(ctx, bot), client.ContainerInspectOptions{})
+func (d *DockerRuntime) botContainer(ctx context.Context, bot models.Bot) (*container.InspectResponse, error) {
+	result, err := d.Client.ContainerInspect(ctx, d.containerName(bot), client.ContainerInspectOptions{})
 	if errdefs.IsNotFound(err) {
-		return false, nil
+		return nil, nil
 	}
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	if result.Container.Config == nil {
-		return false, errors.New("invalid container configuration")
+		return nil, errors.New("invalid container configuration")
 	}
-	return true, verifyLabels(result.Container.Config.Labels, owner(bot))
+	return &result.Container, verifyLabels(result.Container.Config.Labels, owner(bot))
 }
 
 const controlHostAlias = "openbot-control"
@@ -315,11 +298,7 @@ func (d *DockerRuntime) prepareForImage(ctx context.Context, bot models.Bot, exp
 	if err != nil {
 		return operationError("Docker bind mount", "Resolve host storage paths", err)
 	}
-	groups, err := d.groupsForBot(bot)
-	if err != nil {
-		return operationError("Docker bind mount", "Load Bot groups", err)
-	}
-	mounts := storage.mounts(dataSource, sharedSkillsSource, groups...)
+	mounts := storage.mounts(dataSource, sharedSkillsSource)
 	dataRoot := controlDataPath
 	if d.HostMode {
 		dataRoot = dataSource
@@ -329,7 +308,7 @@ func (d *DockerRuntime) prepareForImage(ctx context.Context, bot models.Bot, exp
 		return operationError("Docker bind mount", "Open control data directory", err)
 	}
 	defer root.Close()
-	exists, err := d.inspectContainer(ctx, bot)
+	actual, err := d.botContainer(ctx, bot)
 	if err != nil {
 		return operationError("Docker container", "Inspect Bot container", err)
 	}
@@ -338,21 +317,14 @@ func (d *DockerRuntime) prepareForImage(ctx context.Context, bot models.Bot, exp
 		memory = 512 << 20
 	}
 	pids := int64(512)
-	var actual client.ContainerInspectResult
-	if exists {
-		actual, err = d.Client.ContainerInspect(ctx, d.containerName(bot), client.ContainerInspectOptions{})
-		if err != nil {
-			return operationError("Docker container", "Inspect existing Bot container", err)
-		}
-		if actual.Container.State != nil && actual.Container.State.Running {
-			return stageError("Docker container cleanup", "Previous Bot container is still running", ErrCleanupPending)
-		}
+	if actual != nil && actual.State != nil && actual.State.Running {
+		return stageError("Docker container cleanup", "Previous Bot container is still running", ErrCleanupPending)
 	}
 	var prepareErr error
 	if d.HostMode {
-		prepareErr = storage.prepareHost(root, groups...)
+		prepareErr = storage.prepareHost(root)
 	} else {
-		prepareErr = storage.prepare(root, botUID, botGID, groups...)
+		prepareErr = storage.prepare(root, botUID, botGID)
 	}
 	if prepareErr != nil {
 		return operationError("Docker bind mount", "Prepare Bot directories", prepareErr)
@@ -365,13 +337,25 @@ func (d *DockerRuntime) prepareForImage(ctx context.Context, bot models.Bot, exp
 	if d.HostMode {
 		extraHosts = []string{controlHostAlias + ":host-gateway"}
 	}
-	if exists {
-		if actual.Container.Image == image.ID && actual.Container.HostConfig != nil && actual.Container.HostConfig.Memory == memory && actual.Container.HostConfig.PidsLimit != nil && *actual.Container.HostConfig.PidsLimit == pids && sameMounts(actual.Container.Mounts, mounts) && (!d.HostMode || slices.Contains(actual.Container.HostConfig.ExtraHosts, extraHosts[0])) {
-			return nil
+	// sudo and apt/dpkg need these capabilities for identity changes and package installation.
+	caps := []string{"CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "SETGID", "SETUID", "SETFCAP", "SYS_CHROOT", "AUDIT_WRITE"}
+	resources := container.Resources{Memory: memory, NanoCPUs: 1_000_000_000, PidsLimit: &pids}
+	if actual != nil && actual.Image == image.ID {
+		host := actual.HostConfig
+		if host == nil || host.ReadonlyRootfs || !sameMounts(actual.Mounts, mounts) ||
+			(d.HostMode && !slices.Contains(host.ExtraHosts, extraHosts[0])) {
+			return stageError("Docker container", "Bot storage or host configuration changed; upgrade the runtime image before reusing this container", ErrConflict)
 		}
-		// Recreate when the image, resource limits or mount paths change.
-		if err := d.removeContainer(ctx, d.runtimeContainerName(ctx, bot)); err != nil {
-			return operationError("Docker container", "Replace existing Bot container", err)
+		if host.Memory != memory || host.PidsLimit == nil || *host.PidsLimit != pids || host.NanoCPUs != resources.NanoCPUs {
+			if _, err := d.Client.ContainerUpdate(ctx, actual.ID, client.ContainerUpdateOptions{Resources: &resources}); err != nil {
+				return operationError("Docker container", "Update Bot resource limits", err)
+			}
+		}
+		return nil
+	}
+	if actual != nil {
+		if err := d.removeContainer(ctx, actual.ID); err != nil {
+			return operationError("Docker container", "Replace previous runtime image", err)
 		}
 	}
 	tmpfs := "rw,nosuid,nodev,size=64m"
@@ -379,13 +363,13 @@ func (d *DockerRuntime) prepareForImage(ctx context.Context, bot models.Bot, exp
 		tmpfs = "rw,nosuid,nodev,size=256m"
 	}
 	_, err = d.Client.ContainerCreate(ctx, client.ContainerCreateOptions{
-		Name:   d.runtimeContainerName(ctx, bot),
+		Name:   d.containerName(bot),
 		Config: &container.Config{Image: image.ID, Cmd: []string{"--idle"}, User: fmt.Sprintf("%d:%d", botUID, botGID), Labels: labels(owner(bot))},
 		HostConfig: &container.HostConfig{
-			NetworkMode: container.NetworkMode(netName), ReadonlyRootfs: true,
-			CapDrop: []string{"ALL"}, SecurityOpt: []string{"no-new-privileges"},
+			NetworkMode: container.NetworkMode(netName),
+			CapDrop:     []string{"ALL"}, CapAdd: caps,
 			Mounts: mounts, ExtraHosts: extraHosts, Tmpfs: map[string]string{"/tmp": tmpfs}, ShmSize: 128 << 20,
-			Resources: container.Resources{Memory: memory, NanoCPUs: 1_000_000_000, PidsLimit: &pids},
+			Resources: resources,
 		},
 		NetworkingConfig: &network.NetworkingConfig{EndpointsConfig: map[string]*network.EndpointSettings{netName: {}}},
 	})
@@ -404,11 +388,39 @@ func (d *DockerRuntime) stop(ctx context.Context, name string) error {
 	return err
 }
 
+// Private runs and group turns can target the same Bot concurrently. Only
+// one run may own its container from preparation through the final stop.
+func (d *DockerRuntime) acquireBot(ctx context.Context, id string) (func(), error) {
+	done := make(chan struct{})
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		active, busy := d.activeContainers.LoadOrStore(id, done)
+		if !busy {
+			return func() {
+				d.activeContainers.Delete(id)
+				close(done)
+			}, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-active.(chan struct{}):
+		}
+	}
+}
+
 func (d *DockerRuntime) Run(ctx context.Context, bot models.Bot, boot Bootstrap) (err error) {
+	release, err := d.acquireBot(ctx, bot.ID)
+	if err != nil {
+		return err
+	}
+	defer release()
 	if err = d.prepare(ctx, bot); err != nil {
 		return err
 	}
-	name := d.runtimeContainerName(ctx, bot)
+	name := d.containerName(bot)
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
@@ -416,20 +428,15 @@ func (d *DockerRuntime) Run(ctx context.Context, bot models.Bot, boot Bootstrap)
 		if stopErr != nil {
 			stopErr = d.stop(cleanup, name)
 		}
-		removeErr := d.removeContainer(cleanup, name)
-		if removeErr != nil {
-			removeErr = d.removeContainer(cleanup, name)
+		if stopErr != nil {
+			err = errors.Join(err, ErrCleanupPending, operationError("Docker container cleanup", "Stop Bot container", stopErr))
 		}
-		if removeErr != nil {
-			err = errors.Join(err, ErrCleanupPending, operationError("Docker container cleanup", "Remove Bot container", removeErr))
-		}
-		_ = stopErr
 	}()
 	if _, err := d.Client.ContainerStart(ctx, name, client.ContainerStartOptions{}); err != nil {
 		return operationError("Docker container start", "Start Bot container", err)
 	}
 	boot.URL = fmt.Sprintf("http://%s:%d%s", controlHostAlias, d.Port, boot.URL)
-	return d.execRuntime(ctx, name, []string{"/usr/local/bin/openbot-runtime"}, boot, io.Discard)
+	return d.execRuntimeStream(ctx, name, []string{"/usr/local/bin/openbot-runtime"}, nil, io.Discard, boot.execEnv()...)
 }
 
 func (d *DockerRuntime) execRuntime(ctx context.Context, name string, command []string, input any, stdout io.Writer) error {
@@ -450,7 +457,7 @@ func (w *runtimeErrorOutput) Write(p []byte) (int, error) {
 }
 
 func runtimeExitDetail(code int, stderr string) string {
-	for _, message := range []string{"invalid run bootstrap", "invalid run endpoint", "run request timed out", "run request failed", "run was not completed"} {
+	for _, message := range []string{"invalid run bootstrap", "group file proxy unavailable", "invalid run endpoint", "run request timed out", "run request failed", "run was not completed"} {
 		if strings.Contains(stderr, message) {
 			return fmt.Sprintf("Runtime exited with code %d: %s", code, message)
 		}
@@ -472,8 +479,8 @@ func runtimeExitDetail(code int, stderr string) string {
 	return fmt.Sprintf("Runtime process exited with code %d", code)
 }
 
-func (d *DockerRuntime) execRuntimeStream(ctx context.Context, name string, command []string, input io.Reader, stdout io.Writer) error {
-	process, err := d.Client.ExecCreate(ctx, name, client.ExecCreateOptions{Cmd: command, AttachStdin: true, AttachStdout: true, AttachStderr: true})
+func (d *DockerRuntime) execRuntimeStream(ctx context.Context, name string, command []string, input io.Reader, stdout io.Writer, env ...string) error {
+	process, err := d.Client.ExecCreate(ctx, name, client.ExecCreateOptions{Cmd: command, Env: env, AttachStdin: input != nil, AttachStdout: true, AttachStderr: true})
 	if err != nil {
 		return operationError("Runtime execution", "Create container execution process", err)
 	}
@@ -484,11 +491,13 @@ func (d *DockerRuntime) execRuntimeStream(ctx context.Context, name string, comm
 	defer stream.Close()
 	cancelStream := context.AfterFunc(ctx, stream.Close)
 	defer cancelStream()
-	if _, err := io.Copy(stream.Conn, input); err != nil {
-		return operationError("Runtime execution", "Send runtime request", err)
-	}
-	if err := stream.CloseWrite(); err != nil {
-		return operationError("Runtime execution", "Close runtime request stream", err)
+	if input != nil {
+		if _, err := io.Copy(stream.Conn, input); err != nil {
+			return operationError("Runtime execution", "Send runtime request", err)
+		}
+		if err := stream.CloseWrite(); err != nil {
+			return operationError("Runtime execution", "Close runtime request stream", err)
+		}
 	}
 	var stderr runtimeErrorOutput
 	if _, err := stdcopy.StdCopy(stdout, &stderr, stream.Reader); err != nil {
@@ -517,7 +526,7 @@ func (d *DockerRuntime) ReadSkill(ctx context.Context, bot models.Bot, scope, na
 	}
 	var output bytes.Buffer
 	request := map[string]string{"scope": scope, "name": name, "path": path}
-	err = d.execRuntime(ctx, d.runtimeContainerName(ctx, bot), []string{"/usr/local/bin/openbot-runtime", "--read-skill"}, request, &output)
+	err = d.execRuntime(ctx, d.containerName(bot), []string{"/usr/local/bin/openbot-runtime", "--read-skill"}, request, &output)
 	return output.String(), err
 }
 
@@ -530,7 +539,7 @@ func (d *DockerRuntime) SaveSkill(ctx context.Context, bot models.Bot, name, con
 		return errors.New("Bot container unavailable")
 	}
 	request := map[string]string{"name": name, "content": content}
-	return d.execRuntime(ctx, d.runtimeContainerName(ctx, bot), []string{"/usr/local/bin/openbot-runtime", "--save-skill"}, request, io.Discard)
+	return d.execRuntime(ctx, d.containerName(bot), []string{"/usr/local/bin/openbot-runtime", "--save-skill"}, request, io.Discard)
 }
 
 func (d *DockerRuntime) RunningBotCount(ctx context.Context) (int, error) {
@@ -560,14 +569,22 @@ func (d *DockerRuntime) Delete(ctx context.Context, bot models.Bot) error {
 	if err != nil {
 		return err
 	}
-	control, err := d.checkControl(ctx)
-	if err != nil {
-		return err
+	dataRoot := controlDataPath
+	if d.HostMode {
+		dataRoot, _, err = d.hostStorageSources()
+		if err != nil {
+			return err
+		}
+	} else {
+		control, err := d.checkControl(ctx)
+		if err != nil {
+			return err
+		}
+		if _, err := bindSource(control.Container.Mounts, controlDataPath, true); err != nil {
+			return err
+		}
 	}
-	if _, err := bindSource(control.Container.Mounts, controlDataPath, true); err != nil {
-		return err
-	}
-	root, err := os.OpenRoot(controlDataPath)
+	root, err := os.OpenRoot(dataRoot)
 	if err != nil {
 		return err
 	}
@@ -589,9 +606,6 @@ func (d *DockerRuntime) Recover(ctx context.Context) error {
 		}
 		if err := d.stop(ctx, item.ID); err != nil {
 			return operationError("Docker recovery", "Stop residual Bot container", err)
-		}
-		if err := d.removeContainer(ctx, item.ID); err != nil {
-			return operationError("Docker recovery", "Remove residual Bot container", err)
 		}
 	}
 	return nil

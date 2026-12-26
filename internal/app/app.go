@@ -56,7 +56,7 @@ func Run() {
 		}
 	}
 	scheduler := bots.NewScheduler(bots.Store{DB: database.GetDB()}, llm.Client{DB: database.GetDB(), Config: cfg}, &bots.DockerRuntime{
-		Client: dockerClient, DB: database.GetDB(), ControlContainer: cfg.BotRuntime.ControlContainer, HostMode: hostMode, Image: cfg.BotRuntime.Image, Port: cfg.Server.Port, MemoryMB: cfg.BotRuntime.MemoryMB, ImageBuildRoot: imageBuildRoot,
+		Client: dockerClient, ControlContainer: cfg.BotRuntime.ControlContainer, HostMode: hostMode, Image: cfg.BotRuntime.Image, Port: cfg.Server.Port, MemoryMB: cfg.BotRuntime.MemoryMB, ImageBuildRoot: imageBuildRoot,
 	}, cfg.BotRuntime.MaxWorkers)
 	if cfg.BotRuntime.MaxUserWorkers > 0 {
 		scheduler.MaxUserWorkers = cfg.BotRuntime.MaxUserWorkers

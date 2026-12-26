@@ -30,4 +30,7 @@ func registerGroupRoutes(api *gin.RouterGroup, ct *controllers.Ctx) {
 	g.GET("/:groupID/runs/:runID/stream", ct.GroupRunStream)
 	g.POST("/:groupID/runs/:runID/cancel", ct.GroupCancel)
 	api.POST("/internal/group-turns/:turnID/execute", ct.ExecuteGroupTurn)
+	for _, method := range []string{"OPTIONS", "PROPFIND", "GET", "HEAD", "PUT", "DELETE"} {
+		api.Handle(method, "/internal/group-turns/:turnID/files/*filepath", ct.GroupDAV)
+	}
 }

@@ -23,10 +23,9 @@ type attachmentRuntime interface {
 }
 
 type transferRequest struct {
-	Scope   string `json:"scope"`
-	GroupID string `json:"group_id,omitempty"`
-	Path    string `json:"path"`
-	Size    int64  `json:"size,omitempty"`
+	Scope string `json:"scope"`
+	Path  string `json:"path"`
+	Size  int64  `json:"size,omitempty"`
 }
 
 func (d *DockerRuntime) ImportAttachment(ctx context.Context, bot models.Bot, name string, size int64, source io.Reader) error {
@@ -42,7 +41,7 @@ func (d *DockerRuntime) ImportAttachment(ctx context.Context, bot models.Bot, na
 		return err
 	}
 	input := io.MultiReader(bytes.NewReader(append(header, '\n')), source)
-	return d.execRuntimeStream(ctx, d.runtimeContainerName(ctx, bot), []string{"/usr/local/bin/openbot-runtime", "--attachment-import"}, input, io.Discard)
+	return d.execRuntimeStream(ctx, d.containerName(bot), []string{"/usr/local/bin/openbot-runtime", "--attachment-import"}, input, io.Discard)
 }
 
 func (d *DockerRuntime) ExportAttachment(ctx context.Context, bot models.Bot, scope, name string, output io.Writer) error {
@@ -54,22 +53,7 @@ func (d *DockerRuntime) ExportAttachment(ctx context.Context, bot models.Bot, sc
 		return errors.New("Bot container unavailable")
 	}
 	request := transferRequest{Scope: scope, Path: name}
-	return d.execRuntime(ctx, d.runtimeContainerName(ctx, bot), []string{"/usr/local/bin/openbot-runtime", "--attachment-export"}, request, output)
-}
-
-func (d *DockerRuntime) ExportGroupFile(ctx context.Context, bot models.Bot, groupID, name string, output io.Writer) error {
-	exists, err := d.inspectContainer(ctx, bot)
-	if err != nil {
-		return err
-	}
-	if !exists {
-		return errors.New("Bot container unavailable")
-	}
-	if !validGroupID(groupID) {
-		return ErrInvalid
-	}
-	request := transferRequest{Scope: "group", GroupID: groupID, Path: name}
-	return d.execRuntime(ctx, d.runtimeContainerName(ctx, bot), []string{"/usr/local/bin/openbot-runtime", "--attachment-export"}, request, output)
+	return d.execRuntime(ctx, d.containerName(bot), []string{"/usr/local/bin/openbot-runtime", "--attachment-export"}, request, output)
 }
 
 func attachmentOutputTool() llm.Tool {

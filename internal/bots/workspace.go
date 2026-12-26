@@ -24,7 +24,7 @@ func (d *DockerRuntime) Workspace(ctx context.Context, bot models.Bot, request w
 		return "", errors.New("Bot container unavailable")
 	}
 	var output bytes.Buffer
-	err = d.execRuntime(ctx, d.runtimeContainerName(ctx, bot), []string{"/usr/local/bin/openbot-runtime", "--workspace"}, request, &output)
+	err = d.execRuntime(ctx, d.containerName(bot), []string{"/usr/local/bin/openbot-runtime", "--workspace"}, request, &output)
 	return output.String(), err
 }
 
@@ -62,7 +62,11 @@ func (s *Scheduler) callWorkspace(ctx context.Context, run models.BotRun, name, 
 		if gc == nil {
 			return "Group workspace is only available inside a group chat.", nil
 		}
-		request.GroupID = gc.exec.group.ID
+		files, err := s.authorizedGroupFiles(ctx, gc.exec, gc.bot)
+		if err != nil {
+			return "", err
+		}
+		return files.workspaceAction(request)
 	}
 	bot, err := s.Store.Bot(run.UserID, run.BotID)
 	if err != nil {

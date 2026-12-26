@@ -30,16 +30,11 @@ type botStorage struct {
 	privateWorkspace string
 	deliverables     string
 	privateSkills    string
-	privateDeps      string
 }
 
 func validGroupID(id string) bool {
 	parsed, err := uuid.Parse(id)
 	return err == nil && parsed.String() == id
-}
-
-func (s botStorage) groupPath(groupID string) string {
-	return path.Join(s.userDir, "groups", groupID)
 }
 
 func storageForBot(bot models.Bot) (botStorage, error) {
@@ -55,7 +50,6 @@ func storageForBot(bot models.Bot) (botStorage, error) {
 		privateWorkspace: path.Join(botDir, "workspace"),
 		deliverables:     path.Join(botDir, "deliverables"),
 		privateSkills:    path.Join(botDir, "skills"),
-		privateDeps:      path.Join(botDir, "deps"),
 	}, nil
 }
 
@@ -83,20 +77,13 @@ func controlStorageSources(mounts []container.MountPoint) (string, string, error
 	return data, sharedSkills, err
 }
 
-func (s botStorage) mounts(dataSource, sharedSkillsSource string, groups ...string) []mount.Mount {
+func (s botStorage) mounts(dataSource, sharedSkillsSource string) []mount.Mount {
 	mounts := []mount.Mount{
 		{Type: mount.TypeBind, Source: sharedSkillsSource, Target: "/skills/shared", ReadOnly: true},
 		{Type: mount.TypeBind, Source: path.Join(dataSource, s.privateSkills), Target: "/skills/private"},
 		{Type: mount.TypeBind, Source: path.Join(dataSource, s.sharedWorkspace), Target: "/workspace/shared"},
 		{Type: mount.TypeBind, Source: path.Join(dataSource, s.privateWorkspace), Target: "/workspace/private"},
 		{Type: mount.TypeBind, Source: path.Join(dataSource, s.deliverables), Target: "/workspace/deliverables"},
-		{Type: mount.TypeBind, Source: path.Join(dataSource, s.privateDeps), Target: "/opt/openbot/deps"},
-	}
-	for _, groupID := range groups {
-		if !validGroupID(groupID) {
-			continue
-		}
-		mounts = append(mounts, mount.Mount{Type: mount.TypeBind, Source: path.Join(dataSource, s.groupPath(groupID)), Target: "/workspace/groups/" + groupID})
 	}
 	return mounts
 }
@@ -158,32 +145,21 @@ func ensureStorageDirectory(root *os.Root, name string) error {
 	return storageDirectory(root, name)
 }
 
-func (s botStorage) prepare(root *os.Root, uid, gid int, groups ...string) error {
-	return s.prepareWithOwner(root, &uid, &gid, groups...)
+func (s botStorage) prepare(root *os.Root, uid, gid int) error {
+	return s.prepareWithOwner(root, &uid, &gid)
 }
 
-func (s botStorage) prepareHost(root *os.Root, groups ...string) error {
-	return s.prepareWithOwner(root, nil, nil, groups...)
+func (s botStorage) prepareHost(root *os.Root) error {
+	return s.prepareWithOwner(root, nil, nil)
 }
 
-func (s botStorage) prepareWithOwner(root *os.Root, uid, gid *int, groups ...string) error {
+func (s botStorage) prepareWithOwner(root *os.Root, uid, gid *int) error {
 	for _, name := range s.parents() {
 		if err := ensureStorageDirectory(root, name); err != nil {
 			return err
 		}
 	}
-	writable := []string{s.sharedWorkspace, s.privateWorkspace, s.deliverables, s.privateSkills, s.privateDeps}
-	if len(groups) > 0 {
-		groupsRoot := path.Join(s.userDir, "groups")
-		if err := ensureStorageDirectory(root, groupsRoot); err != nil {
-			return err
-		}
-		for _, groupID := range groups {
-			if validGroupID(groupID) {
-				writable = append(writable, s.groupPath(groupID))
-			}
-		}
-	}
+	writable := []string{s.sharedWorkspace, s.privateWorkspace, s.deliverables, s.privateSkills}
 	// The Bot image runs as a non-root user. Set ownership on the writable
 	// mount directories while keeping their parent directories private.
 	for _, name := range writable {

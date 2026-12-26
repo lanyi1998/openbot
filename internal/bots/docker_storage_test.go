@@ -40,7 +40,6 @@ func TestBotStorageBindMounts(t *testing.T) {
 		"/workspace/private":      path.Join(data, "runtime/users/42/bots", bot.ID, "workspace"),
 		"/workspace/deliverables": path.Join(data, "runtime/users/42/bots", bot.ID, "deliverables"),
 		"/skills/private":         path.Join(data, "runtime/users/42/bots", bot.ID, "skills"),
-		"/opt/openbot/deps":       path.Join(data, "runtime/users/42/bots", bot.ID, "deps"),
 	}
 	var actual []container.MountPoint
 	for _, item := range mounts {
