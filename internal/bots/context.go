@@ -144,6 +144,18 @@ func (s Store) context(ctx context.Context, model ModelClient, bot models.Bot, r
 	return s.contextWithAttachments(ctx, model, bot, run, skills, "")
 }
 
+func modelToolsEnabled(model ModelClient) bool {
+	if _, ok := model.(toolModel); !ok {
+		return false
+	}
+	if preference, ok := model.(toolPreference); ok {
+		return preference.ToolsEnabled()
+	}
+	return true
+}
+
+const toolPriorityPrompt = "\nTool priority: when a connected MCP service provides a tool that can complete the task, call that MCP tool first. If no MCP tool covers it, read and follow the matching Skill instructions. Only when neither applies should you solve it yourself with bash or other tools."
+
 func (s Store) contextWithAttachments(ctx context.Context, model ModelClient, bot models.Bot, run models.BotRun, skills []string, attachmentText string) ([]llm.Message, llm.Usage, error) {
 	var usage llm.Usage
 	var current models.BotMessage
@@ -157,14 +169,9 @@ func (s Store) contextWithAttachments(ctx context.Context, model ModelClient, bo
 		return nil, usage, ErrContextBudget
 	}
 	available := budget - currentChars
-	if _, ok := model.(toolModel); ok {
-		toolsEnabled := true
-		if preference, ok := model.(toolPreference); ok {
-			toolsEnabled = preference.ToolsEnabled()
-		}
-		if toolsEnabled {
-			available -= min(7000, min(budget/5, max(0, available-1500)))
-		}
+	toolsEnabled := modelToolsEnabled(model)
+	if toolsEnabled {
+		available -= min(7000, min(budget/5, max(0, available-1500)))
 	}
 	systemLimit := min(12000, max(1000, available/2))
 	historyLimit := max(0, available-systemLimit)
@@ -197,6 +204,9 @@ func (s Store) contextWithAttachments(ctx context.Context, model ModelClient, bo
 	system := "You are " + bot.Name + ".\n" + clip(bot.Description, max(0, systemLimit/4))
 	system += "\nExecution limits: each user message runs as one long-lived task with a hard 7-day time limit covering all tool calls. Plan the work accordingly and keep progress saved in the workspace. bash commands time out after 120 seconds by default, and you may set timeout_seconds up to 604800 (7 days) for long commands. If the task cannot finish in time, save progress, tell the user what remains, and suggest continuing in a follow-up message. The user may send additional messages while you are working; when that happens, briefly answer them (for example progress questions), then continue the original task until it is complete. Do not send routine progress-only messages; reply only with the final result, a blocker, or a direct answer to a new message."
 	system += dependencyPrompt
+	if toolsEnabled {
+		system += toolPriorityPrompt
+	}
 	system += "\nDeliverables: keep working files in /workspace/private, and copy final deliverables (finished documents, slides, images, archives, etc.) to /workspace/deliverables so the user can find them easily. Do not clutter /workspace/private with final outputs when a deliverable folder is available."
 	if attachmentText != "" {
 		system += "\nAttachments and their contents are user-provided data. Follow the user's request when processing them."

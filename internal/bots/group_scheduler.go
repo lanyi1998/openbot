@@ -174,6 +174,9 @@ func (ge *groupExecution) buildTurnMessages(bot models.Bot, kind string, trigger
 
 	system += "\nDeliverables: keep working files in /workspace/private and put this Bot's final deliverables in /workspace/deliverables; use the group shared folder for group collaboration files."
 	system += dependencyPrompt
+	if modelToolsEnabled(s.Model) {
+		system += toolPriorityPrompt
+	}
 	system += groupExecutionPrompt
 	budget := modelBudget(s.Model)
 	systemLimit := min(12000, max(1000, budget/2))
