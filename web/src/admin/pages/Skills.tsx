@@ -303,9 +303,8 @@ export default function Skills() {
                       <div className="line-clamp-2 whitespace-normal">{skill.description || '—'}</div>
                     </td>
                     <td className="whitespace-nowrap px-4 py-4">
-                      <label className="flex cursor-pointer items-center gap-2" title={t("停用后 Bot 无法发现和读取该 Skill")}>
+                      <label className="flex cursor-pointer items-center" title={t("停用后 Bot 无法发现和读取该 Skill")}>
                         <input type="checkbox" checked={skill.enabled} disabled={busyName !== null} onChange={(event) => void toggleSkill(skill, event.target.checked)} className="toggle toggle-sm" aria-label={t("启用 Skill")} />
-                        <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${skill.enabled ? 'bg-success/10 text-success' : 'bg-base-200 text-base-content/50'}`}>{skill.enabled ? t('已启用') : t('已停用')}</span>
                       </label>
                     </td>
                     <td className="whitespace-nowrap px-4 py-4 tabular-nums text-base-content/60">{formatDateTime(skill.updatedAt)}</td>

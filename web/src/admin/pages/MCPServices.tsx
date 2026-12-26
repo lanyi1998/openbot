@@ -316,10 +316,7 @@ export default function MCPServices() {
                       <div className="line-clamp-2 max-w-[220px] whitespace-normal break-words font-mono text-xs" title={server.allowedTools}>{(splitTools(server.allowedTools).join(', ')) || '—'}</div>
                     </td>
                     <td className="whitespace-nowrap px-4 py-4">
-                      <div className="flex items-center gap-2">
-                        <Switch active={server.enabled} disabled={busyId !== null} label={server.enabled ? t('停用该服务') : t('启用该服务')} onToggle={() => void toggleEnabled(server)} />
-                        <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${server.enabled ? 'bg-success/10 text-success' : 'bg-base-200 text-base-content/50'}`}>{server.enabled ? t('已启用') : t('已停用')}</span>
-                      </div>
+                      <Switch active={server.enabled} disabled={busyId !== null} label={server.enabled ? t('停用该服务') : t('启用该服务')} onToggle={() => void toggleEnabled(server)} />
                     </td>
                     <td className="whitespace-nowrap py-4 pl-4 pr-6 text-right">
                       <div className="inline-flex items-center gap-1">
