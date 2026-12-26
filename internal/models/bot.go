@@ -93,6 +93,7 @@ type MCPServer struct {
 	Name         string    `gorm:"size:100;not null" json:"name"`
 	Endpoint     string    `json:"endpoint"`
 	Secret       string    `json:"-"`
+	HasToken     bool      `gorm:"-" json:"hasToken"`
 	AllowedTools string    `json:"allowedTools"`
 	Enabled      bool      `gorm:"index" json:"enabled"`
 	CreatedAt    time.Time `json:"createdAt"`

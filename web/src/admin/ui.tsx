@@ -149,7 +149,7 @@ export function formatClock(value?: string) {
   return new Intl.DateTimeFormat(intlLocale(), { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(date)
 }
 
-export function MessageDialog({ kind = 'success', message, onClose }: { kind?: 'success' | 'error'; message: string; onClose: () => void }) {
+export function MessageDialog({ kind = 'success', title, message, onClose }: { kind?: 'success' | 'error'; title?: string; message: string; onClose: () => void }) {
   const Icon = kind === 'success' ? CheckCircle2 : AlertTriangle
   return (
     <div className="fixed inset-0 z-[60] grid place-items-center bg-black/30 p-4 backdrop-blur-[2px]" role="dialog" aria-modal="true">
@@ -157,7 +157,7 @@ export function MessageDialog({ kind = 'success', message, onClose }: { kind?: '
         <div className="flex items-start gap-3.5 px-6 py-6">
           <span className={`grid size-10 shrink-0 place-items-center rounded-xl ${kind === 'success' ? 'bg-success/10 text-success' : 'bg-error/10 text-error'}`}><Icon size={19} strokeWidth={1.9} /></span>
           <div className="min-w-0 flex-1">
-            <h2 className="text-base font-semibold">{kind === 'success' ? t('操作成功') : t('操作失败')}</h2>
+            <h2 className="text-base font-semibold">{title ?? (kind === 'success' ? t('操作成功') : t('操作失败'))}</h2>
             <p className="mt-2 break-words text-sm leading-relaxed text-base-content/65">{message}</p>
           </div>
         </div>

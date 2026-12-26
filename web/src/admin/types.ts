@@ -80,6 +80,7 @@ export interface AdminMCPServer {
   name: string
   endpoint: string
   allowedTools: string
+  hasToken: boolean
   enabled: boolean
   createdAt: string
 }

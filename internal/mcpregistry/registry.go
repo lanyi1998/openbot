@@ -38,6 +38,9 @@ type Form struct {
 func (r Registry) List() ([]models.MCPServer, error) {
 	servers := []models.MCPServer{}
 	err := r.DB.Order("created_at").Find(&servers).Error
+	for i := range servers {
+		servers[i].HasToken = servers[i].Secret != ""
+	}
 	return servers, err
 }
 
