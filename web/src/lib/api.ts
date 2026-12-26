@@ -39,7 +39,7 @@ export const apiBase = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/,
 
 export function readSession(): Session | null {
   try {
-    const session = JSON.parse(sessionStorage.getItem(sessionKey) ?? 'null') as Session | null
+    const session = JSON.parse(localStorage.getItem(sessionKey) ?? 'null') as Session | null
     return session?.token && session.login ? session : null
   } catch {
     return null
@@ -47,8 +47,8 @@ export function readSession(): Session | null {
 }
 
 export function writeSession(session: Session | null) {
-  if (session) sessionStorage.setItem(sessionKey, JSON.stringify(session))
-  else sessionStorage.removeItem(sessionKey)
+  if (session) localStorage.setItem(sessionKey, JSON.stringify(session))
+  else localStorage.removeItem(sessionKey)
 }
 
 export class ApiError extends Error {
