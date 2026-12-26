@@ -1,61 +1,23 @@
-import { t, translateServerMessage } from '../lib/i18n'
-import { ApiError, apiBase } from '../lib/api'
-import type { AdminLLMInput, AdminLLMModel, AdminMCPServer, AdminMCPInput, AdminMCPTool, AdminOverview, AdminRuntimePage, AdminSession, AdminSkill, AdminUserRow, AdminUsersPage } from './types'
+import { t } from '../lib/i18n'
+import { adminRequest as request } from './request'
+import { useAdminStore } from './store'
+import type { AdminLLMInput, AdminLLMModel, AdminMCPServer, AdminMCPInput, AdminMCPTool, AdminOverview, AdminRuntimePage, AdminSkill, AdminUserRow, AdminUsersPage } from './types'
 
-const sessionKey = 'openbot-admin-session'
-
-export function readAdminSession(): AdminSession | null {
-  try {
-    const session = JSON.parse(sessionStorage.getItem(sessionKey) ?? 'null') as AdminSession | null
-    return session?.token && session.username ? session : null
-  } catch {
-    return null
-  }
-}
-
-export function writeAdminSession(session: AdminSession | null) {
-  if (session) sessionStorage.setItem(sessionKey, JSON.stringify(session))
-  else sessionStorage.removeItem(sessionKey)
-}
-
-async function adminRequest<T>(path: string, token?: string, options?: RequestInit): Promise<T> {
-  const headers = new Headers(options?.headers)
-  if (token) headers.set('Authorization', `Bearer ${token}`)
-  if (options?.body && !(options.body instanceof FormData)) headers.set('Content-Type', 'application/json')
-  let response: Response
-  try {
-    response = await fetch(`${apiBase}/api/v1/admin${path}`, { ...options, headers, redirect: 'error', cache: 'no-store' })
-  } catch {
-    throw new ApiError(0, t('暂时无法连接服务，请稍后重试'))
-  }
-  if (response.status === 401 && path !== '/login') {
-    writeAdminSession(null)
-    window.location.reload()
-    throw new ApiError(401, t('登录已失效，请重新登录'))
-  }
-  let payload: { code: number; msg: string; data: T }
-  try {
-    payload = await response.json() as { code: number; msg: string; data: T }
-  } catch {
-    throw new ApiError(response.status, t('服务返回异常，请稍后重试'))
-  }
-  if (!response.ok || payload.code !== 200) {
-    if (response.status === 403 && payload.msg === '请先修改初始密码' && path !== '/login') {
-      const current = readAdminSession()
-      if (current) {
-        writeAdminSession({ ...current, mustChangePassword: true })
-        window.location.reload()
-      }
+async function adminRequest<T>(path: string, token: string, options?: RequestInit) {
+  // 后台轮询只发 GET 请求，避免闲置页面自动续期。
+  if (options?.method && options.method !== 'GET') {
+    const { session, renewSession } = useAdminStore.getState()
+    if (session?.token === token) {
+      await renewSession()
+      const current = useAdminStore.getState().session
+      if (!current || current.username !== session.username) throw new Error(t('登录已失效，请重新登录'))
+      token = current.token
     }
-    throw new ApiError(payload.code || response.status, translateServerMessage(payload.msg) || t('请求失败，请稍后重试'))
   }
-  return payload.data
+  return request<T>(path, token, options)
 }
 
 export const adminApi = {
-  async login(username: string, password: string) {
-    return adminRequest<{ token: string; mustChangePassword: boolean }>('/login', undefined, { method: 'POST', body: JSON.stringify({ username, password }) })
-  },
   changePassword(token: string, currentPassword: string, newPassword: string) {
     return adminRequest<{ ok: boolean }>('/password', token, { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) })
   },

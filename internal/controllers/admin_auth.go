@@ -46,6 +46,17 @@ func (ct *Ctx) AdminLogin(c *gin.Context) {
 			return
 		}
 	}
+	issueAdminSession(c, mustChange)
+}
+
+func (ct *Ctx) RenewAdminSession(c *gin.Context) {
+	if shouldRenewSession(c) {
+		// AdminAuth has already checked the token and the account's password-change flag.
+		issueAdminSession(c, false)
+	}
+}
+
+func issueAdminSession(c *gin.Context, mustChange bool) {
 	token, err := jwt.GenerateAdminTokenWithMustChange(config.GlobalConfig.Jwt.Secret, config.GlobalConfig.Jwt.Expiration, mustChange)
 	if err != nil {
 		adminFail(c, http.StatusInternalServerError, "登录失败，请稍后重试")

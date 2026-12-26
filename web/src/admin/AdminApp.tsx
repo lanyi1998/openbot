@@ -4,6 +4,8 @@ import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { Cpu, KeyRound, LayoutDashboard, LogOut, Menu, Plug, Sparkles, Users as UsersIcon, X } from 'lucide-react'
 import Login from '../components/Login'
 import LanguageToggle from '../components/LanguageToggle'
+import { useSessionEvents } from '../lib/session'
+import { adminSessionKey } from './request'
 import { adminApi } from './api'
 import { useAdminStore } from './store'
 import { MessageDialog } from './ui'
@@ -193,7 +195,8 @@ export default function AdminApp() {
   const session = useAdminStore((state) => state.session)
   const login = useAdminStore((state) => state.login)
   const logout = useAdminStore((state) => state.logout)
-  if (!session) return <Login showRemember={false} title={t("OpenBot 管理后台")} subtitle={t("登录后台管理工作区")} onLogin={login} />
+  useSessionEvents(adminSessionKey, useAdminStore.getState)
+  if (!session) return <Login title={t("OpenBot 管理后台")} subtitle={t("登录后台管理工作区")} onLogin={login} />
   if (session.mustChangePassword) return <ForcedPasswordChange token={session.token} onLogout={logout} />
   return <Shell />
 }

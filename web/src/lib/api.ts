@@ -1,3 +1,4 @@
+import { sessionStorageFor } from './session'
 import { t, translateServerMessage } from './i18n'
 import type { Bot, BotFileEntry, BotForm, BotLLMInput, BotLLMSettings, GroupChat, GroupForm, GroupMessage, GroupRoutine, GroupRun, GroupStreamEvent, LLMInput, Message, Routine, RoutineForm, ShareLink, ShareMessage, ShareMeta, ShareStreamEvent, UserProfile } from './types'
 
@@ -38,25 +39,7 @@ export const sessionKey = 'openbot-session'
 // 默认走同源 /api；独立部署跨域服务时通过 VITE_API_BASE_URL 指定后端地址。
 export const apiBase = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '')
 
-export function readSession(): Session | null {
-  try {
-    const temporary = sessionStorage.getItem(sessionKey)
-    const session = JSON.parse(temporary ?? localStorage.getItem(sessionKey) ?? 'null') as Session | null
-    return session?.token && session.login ? { ...session, remember: temporary === null } : null
-  } catch {
-    return null
-  }
-}
-
-export function writeSession(session: Session) {
-  const storage = session.remember ? localStorage : sessionStorage
-  storage.setItem(sessionKey, JSON.stringify(session))
-}
-
-export function clearSession(remember: boolean) {
-  const storage = remember ? localStorage : sessionStorage
-  storage.removeItem(sessionKey)
-}
+export const { read: readSession, write: writeSession, clear: clearSession } = sessionStorageFor<Session>(sessionKey, 'login')
 
 export class ApiError extends Error {
   constructor(public readonly status: number, message: string) {

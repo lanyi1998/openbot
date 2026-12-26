@@ -1,4 +1,5 @@
 export interface AdminSession {
+  remember: boolean
   token: string
   username: string
   mustChangePassword?: boolean

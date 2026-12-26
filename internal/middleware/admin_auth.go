@@ -23,9 +23,12 @@ func AdminAuth(c *gin.Context) {
 	mustChange := claims.MustChangePassword
 	if !mustChange {
 		var account models.AdminAccount
-		if err := database.GetDB().Select("must_change_password").First(&account, 1).Error; err == nil && account.MustChangePassword {
-			mustChange = true
+		err := database.GetDB().Select("must_change_password").First(&account, 1).Error
+		if err != nil && c.Request.URL.Path == "/api/v1/admin/session/renew" {
+			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"code": 500, "msg": "无法加载管理员账号"})
+			return
 		}
+		mustChange = account.MustChangePassword
 	}
 	if mustChange && c.Request.URL.Path != "/api/v1/admin/password" {
 		c.Header("Cache-Control", "private, no-store")
@@ -33,5 +36,6 @@ func AdminAuth(c *gin.Context) {
 		return
 	}
 	c.Header("Cache-Control", "private, no-store")
+	c.Set("token_expires_at", claims.ExpiresAt.Time)
 	c.Next()
 }

@@ -37,16 +37,22 @@ func (ct *Ctx) Login(c *gin.Context) {
 }
 
 func (ct *Ctx) RenewSession(c *gin.Context) {
+	if shouldRenewSession(c) {
+		issueSession(c, c.GetUint64("user_id"), gin.H{})
+	}
+}
+
+func shouldRenewSession(c *gin.Context) bool {
 	remaining := time.Until(c.GetTime("token_expires_at"))
 	if remaining <= 0 {
 		c.JSON(http.StatusUnauthorized, Response{Code: http.StatusUnauthorized, Msg: "Authentication required"})
-		return
+		return false
 	}
 	if remaining >= 7*24*time.Hour {
 		c.JSON(http.StatusOK, Response{Code: http.StatusOK, Msg: ResponseSuccess, Data: gin.H{}})
-		return
+		return false
 	}
-	issueSession(c, c.GetUint64("user_id"), gin.H{})
+	return true
 }
 
 func issueSession(c *gin.Context, userID uint64, data gin.H) {

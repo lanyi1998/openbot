@@ -37,6 +37,7 @@ func Setup(c *controllers.Ctx) *gin.Engine {
 	admin := apiV1.Group("/admin")
 	admin.POST("/login", c.AdminLogin)
 	adminAuth := admin.Group("", middleware.AdminAuth)
+	adminAuth.POST("/session/renew", c.RenewAdminSession)
 	adminAuth.GET("/overview", c.AdminOverview)
 	adminAuth.GET("/users", c.AdminUsers)
 	adminAuth.POST("/users", c.AdminCreateUser)

@@ -1,6 +1,7 @@
 import { clearReplies, notifyReplies, requestReplyPermission, trackReply } from '../lib/replyNotifications'
 import { t } from '../lib/i18n'
 import { create } from 'zustand'
+import { needsRenewal } from '../lib/session'
 import { api, ApiError, clearSession, readSession, writeSession } from '../lib/api'
 import { clearAttachmentPreviews } from '../lib/attachmentPreview'
 import type { Session } from '../lib/api'
@@ -91,17 +92,6 @@ const empty = {
   groupStreamRuns: {} as Record<string, string | undefined>,
   loaded: false,
   connectionError: '',
-}
-
-function needsRenewal(token: string) {
-  try {
-    const payload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')
-    const { exp } = JSON.parse(atob(payload))
-    const remaining = exp * 1000 - Date.now()
-    return remaining > 0 && remaining < 7 * 24 * 60 * 60 * 1000
-  } catch {
-    return false
-  }
 }
 
 export const useChatStore = create<ChatState>()((set, get) => {
