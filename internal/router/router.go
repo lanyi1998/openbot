@@ -62,6 +62,7 @@ func Setup(c *controllers.Ctx) *gin.Engine {
 	// public api route
 	apiV1.Any("/ping", c.Ping)
 	apiV1.POST("/login", c.Login)
+	apiV1.POST("/session/renew", middleware.BotUser, c.RenewSession)
 	registerStripeWebhook(apiV1, c)
 	profile := apiV1.Group("/profile", middleware.BotUser)
 	profile.GET("", c.Profile)

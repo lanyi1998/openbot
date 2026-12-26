@@ -190,7 +190,7 @@ export default function AdminApp() {
   const session = useAdminStore((state) => state.session)
   const login = useAdminStore((state) => state.login)
   const logout = useAdminStore((state) => state.logout)
-  if (!session) return <Login title={t("OpenBot 管理后台")} subtitle={t("登录后台管理工作区")} onLogin={login} />
+  if (!session) return <Login showRemember={false} title={t("OpenBot 管理后台")} subtitle={t("登录后台管理工作区")} onLogin={login} />
   if (session.mustChangePassword) return <ForcedPasswordChange token={session.token} onLogout={logout} />
   return <Shell />
 }

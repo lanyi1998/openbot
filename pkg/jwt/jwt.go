@@ -28,14 +28,22 @@ func GenerateToken(userID uint64, secret string, exp int64) (string, error) {
 }
 
 func ParseUserToken(value, secret string) (uint64, error) {
+	claims, err := ParseUserClaims(value, secret)
+	if err != nil {
+		return 0, err
+	}
+	return claims.UserID, nil
+}
+
+func ParseUserClaims(value, secret string) (*UserClaims, error) {
 	claims := &UserClaims{}
 	token, err := jwtlib.NewParser(jwtlib.WithValidMethods([]string{jwtlib.SigningMethodHS256.Alg()}), jwtlib.WithExpirationRequired()).ParseWithClaims(value, claims, func(*jwtlib.Token) (any, error) {
 		return []byte(secret), nil
 	})
 	if err != nil || !token.Valid || claims.Role != "user" || claims.UserID == 0 {
-		return 0, errors.New("invalid user token")
+		return nil, errors.New("invalid user token")
 	}
-	return claims.UserID, nil
+	return claims, nil
 }
 
 // GenerateAdminToken issues a token for the administrator API.

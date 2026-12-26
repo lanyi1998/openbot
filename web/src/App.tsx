@@ -16,6 +16,7 @@ import GroupPanel from './components/GroupPanel'
 import ProfileDialog from './components/ProfileDialog'
 import ShareLinkDialog from './components/ShareLinkDialog'
 import { useChatStore } from './store/chatStore'
+import { sessionKey } from './lib/api'
 
 type DialogState = 'create' | 'edit' | 'profile' | 'share' | 'group-create' | 'group-edit' | null
 
@@ -35,6 +36,22 @@ export default function App() {
   const [groupDrafts, setGroupDrafts] = useState<Record<string, string>>({})
   const [groupDraftFiles, setGroupDraftFiles] = useState<Record<string, File[]>>({})
   const [notice, setNotice] = useState('')
+
+  useEffect(() => {
+    function renewWhenVisible() {
+      if (document.visibilityState === 'visible') void useChatStore.getState().renewSession()
+    }
+    function onStorage(event: StorageEvent) {
+      if (event.key === sessionKey || event.key === null) useChatStore.getState().syncSession()
+    }
+    renewWhenVisible()
+    document.addEventListener('visibilitychange', renewWhenVisible)
+    window.addEventListener('storage', onStorage)
+    return () => {
+      document.removeEventListener('visibilitychange', renewWhenVisible)
+      window.removeEventListener('storage', onStorage)
+    }
+  }, [])
 
   useEffect(() => {
     if (!session) return

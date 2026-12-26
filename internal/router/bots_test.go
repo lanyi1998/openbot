@@ -23,6 +23,51 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+func TestUserSessionRenewal(t *testing.T) {
+	r := testRouter(t)
+	user := models.User{Username: "renew", Email: "renew@example.invalid"}
+	if err := database.DB.Create(&user).Error; err != nil {
+		t.Fatal(err)
+	}
+	config.GlobalConfig.Jwt.Expiration = 30 * 86400
+	secret := config.GlobalConfig.Jwt.Secret
+	for _, tc := range []struct {
+		name    string
+		seconds int64
+		status  int
+		renew   bool
+	}{
+		{"expired", -60, 401, false},
+		{"outside window", 8 * 86400, 200, false},
+		{"inside window", 6 * 86400, 200, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			token, err := jwt.GenerateToken(user.ID, secret, tc.seconds)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/session/renew", nil)
+			req.Header.Set("Authorization", "Bearer "+token)
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			var response struct {
+				Data struct {
+					Token string `json:"token"`
+				} `json:"data"`
+			}
+			if w.Code != tc.status || json.Unmarshal(w.Body.Bytes(), &response) != nil || (response.Data.Token != "") != tc.renew {
+				t.Fatalf("status %d, expected %d, renewed %v", w.Code, tc.status, response.Data.Token != "")
+			}
+			if tc.renew {
+				claims, err := jwt.ParseUserClaims(response.Data.Token, secret)
+				if err != nil || claims.UserID != user.ID || claims.ExpiresAt.Sub(claims.IssuedAt.Time) != 30*24*time.Hour {
+					t.Fatal("expected a 30-day token for the authenticated user")
+				}
+			}
+		})
+	}
+}
+
 func TestBotAPIRequiresOwnership(t *testing.T) {
 	r := testRouter(t)
 	if err := database.DB.AutoMigrate(models.Models...); err != nil {

@@ -4,6 +4,7 @@ import type { Bot, BotFileEntry, BotForm, BotLLMInput, BotLLMSettings, GroupChat
 export interface Session {
   token: string
   login: string
+  remember: boolean
 }
 
 export interface Run {
@@ -33,22 +34,28 @@ type ServerBot = Omit<Bot, 'createdAt' | 'lastMessage' | 'pendingRun'> & {
   pendingRun?: Run
 }
 
-const sessionKey = 'openbot-session'
+export const sessionKey = 'openbot-session'
 // 默认走同源 /api；独立部署跨域服务时通过 VITE_API_BASE_URL 指定后端地址。
 export const apiBase = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '')
 
 export function readSession(): Session | null {
   try {
-    const session = JSON.parse(localStorage.getItem(sessionKey) ?? 'null') as Session | null
-    return session?.token && session.login ? session : null
+    const temporary = sessionStorage.getItem(sessionKey)
+    const session = JSON.parse(temporary ?? localStorage.getItem(sessionKey) ?? 'null') as Session | null
+    return session?.token && session.login ? { ...session, remember: temporary === null } : null
   } catch {
     return null
   }
 }
 
-export function writeSession(session: Session | null) {
-  if (session) localStorage.setItem(sessionKey, JSON.stringify(session))
-  else localStorage.removeItem(sessionKey)
+export function writeSession(session: Session) {
+  const storage = session.remember ? localStorage : sessionStorage
+  storage.setItem(sessionKey, JSON.stringify(session))
+}
+
+export function clearSession(remember: boolean) {
+  const storage = remember ? localStorage : sessionStorage
+  storage.removeItem(sessionKey)
 }
 
 export class ApiError extends Error {
@@ -115,12 +122,15 @@ function toBot(bot: ServerBot): Bot {
 }
 
 export const api = {
-  async login(login: string, password: string): Promise<Session> {
+  async login(login: string, password: string, remember: boolean): Promise<Session> {
     const data = await request<{ token: string }>('/login', undefined, {
       method: 'POST',
       body: JSON.stringify({ login, password }),
     })
-    return { token: data.token, login }
+    return { token: data.token, login, remember }
+  },
+  renewSession(token: string) {
+    return request<{ token?: string }>('/session/renew', token, { method: 'POST', signal: AbortSignal.timeout(5000) })
   },
   async listBots(token: string): Promise<Bot[]> {
     const bots = await request<ServerBot[]>('/bots', token)

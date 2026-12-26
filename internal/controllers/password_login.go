@@ -3,6 +3,7 @@ package controllers
 import (
 	"errors"
 	"net/http"
+	"time"
 
 	"project/internal/config"
 	"project/internal/userauth"
@@ -32,10 +33,28 @@ func (ct *Ctx) Login(c *gin.Context) {
 		c.JSON(status, Response{Code: status, Msg: message})
 		return
 	}
-	token, err := jwt.GenerateToken(user.ID, config.GlobalConfig.Jwt.Secret, config.GlobalConfig.Jwt.Expiration)
+	issueSession(c, user.ID, gin.H{"email": user.Email})
+}
+
+func (ct *Ctx) RenewSession(c *gin.Context) {
+	remaining := time.Until(c.GetTime("token_expires_at"))
+	if remaining <= 0 {
+		c.JSON(http.StatusUnauthorized, Response{Code: http.StatusUnauthorized, Msg: "Authentication required"})
+		return
+	}
+	if remaining >= 7*24*time.Hour {
+		c.JSON(http.StatusOK, Response{Code: http.StatusOK, Msg: ResponseSuccess, Data: gin.H{}})
+		return
+	}
+	issueSession(c, c.GetUint64("user_id"), gin.H{})
+}
+
+func issueSession(c *gin.Context, userID uint64, data gin.H) {
+	token, err := jwt.GenerateToken(userID, config.GlobalConfig.Jwt.Secret, config.GlobalConfig.Jwt.Expiration)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, Response{Code: http.StatusInternalServerError, Msg: "Unable to sign in"})
 		return
 	}
-	c.JSON(http.StatusOK, Response{Code: http.StatusOK, Msg: ResponseSuccess, Data: gin.H{"token": token, "email": user.Email}})
+	data["token"] = token
+	c.JSON(http.StatusOK, Response{Code: http.StatusOK, Msg: ResponseSuccess, Data: data})
 }

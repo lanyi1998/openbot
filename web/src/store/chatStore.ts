@@ -1,6 +1,6 @@
 import { t } from '../lib/i18n'
 import { create } from 'zustand'
-import { api, ApiError, readSession, writeSession } from '../lib/api'
+import { api, ApiError, clearSession, readSession, writeSession } from '../lib/api'
 import { clearAttachmentPreviews } from '../lib/attachmentPreview'
 import type { Session } from '../lib/api'
 import type { Attachment, Bot, BotForm, GroupChat, GroupForm, GroupMessage, LLMInput, LiveGroupTurn, Message, UserProfile } from '../lib/types'
@@ -18,11 +18,13 @@ interface ChatState {
   hasOlder: Record<string, boolean>
   loaded: boolean
   connectionError: string
-  login: (login: string, password: string) => Promise<void>
+  login: (login: string, password: string, remember: boolean) => Promise<void>
   logout: () => void
   updateProfile: (name: string, llms: LLMInput[]) => Promise<UserProfile>
   loadProfile: () => Promise<void>
   clearWorkspace: () => Promise<void>
+  renewSession: () => Promise<void>
+  syncSession: () => void
   refresh: () => Promise<void>
   refreshConversation: (id: string) => Promise<void>
   loadOlder: (id: string) => Promise<void>
@@ -90,13 +92,35 @@ const empty = {
   connectionError: '',
 }
 
+function needsRenewal(token: string) {
+  try {
+    const payload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')
+    const { exp } = JSON.parse(atob(payload))
+    const remaining = exp * 1000 - Date.now()
+    return remaining > 0 && remaining < 7 * 24 * 60 * 60 * 1000
+  } catch {
+    return false
+  }
+}
+
 export const useChatStore = create<ChatState>()((set, get) => {
+  // 续期前已发出的请求和正在接收的流仍属于同一次登录。
+  const previousTokens = new Set<string>()
+  let renewal: Promise<void> | undefined
+
+  function replaceSession(session: Session) {
+    const previous = get().session
+    if (!previous || previous.token === session.token) return
+    previousTokens.add(previous.token)
+    set({ session })
+  }
+
   function current(token: string) {
-    return get().session?.token === token
+    return get().session?.token === token || previousTokens.has(token)
   }
 
   function handleError(error: unknown, token: string) {
-    if (current(token) && error instanceof ApiError && error.status === 401) get().logout()
+    if (get().session?.token === token && error instanceof ApiError && error.status === 401) get().logout()
   }
 
   function localAttachmentsFor(localId: string, files: File[]): Attachment[] {
@@ -240,6 +264,12 @@ export const useChatStore = create<ChatState>()((set, get) => {
     return token
   }
 
+  async function tokenForSend(token: string) {
+    await get().renewSession()
+    if (!current(token)) throw new ApiError(401, t('请先登录'))
+    return sessionToken()
+  }
+
   async function action<T>(callback: (token: string) => Promise<T>): Promise<T> {
     const token = sessionToken()
     try {
@@ -254,8 +284,8 @@ export const useChatStore = create<ChatState>()((set, get) => {
     ...empty,
     session: readSession(),
 
-    login: async (login, password) => {
-      const session = await api.login(login, password)
+    login: async (login, password, remember) => {
+      const session = await api.login(login, password, remember)
       revision++
       sending.clear()
       groupSending.clear()
@@ -263,7 +293,10 @@ export const useChatStore = create<ChatState>()((set, get) => {
       releaseAllLocalUrls()
       clearAttachmentPreviews()
       clearHandoffsSeen()
+      previousTokens.clear()
+      renewal = undefined
       writeSession(session)
+      clearSession(!remember)
       set({ ...empty, session })
       await get().refresh()
     },
@@ -317,8 +350,38 @@ export const useChatStore = create<ChatState>()((set, get) => {
       releaseAllLocalUrls()
       clearAttachmentPreviews()
       clearHandoffsSeen()
-      writeSession(null)
+      previousTokens.clear()
+      renewal = undefined
+      const session = get().session
+      if (session && readSession()?.token === session.token) clearSession(session.remember)
       set({ ...empty, session: null })
+    },
+
+    syncSession: () => {
+      const session = get().session
+      if (!session?.remember) return
+      const saved = readSession()
+      if (saved?.login === session.login) replaceSession(saved)
+      else get().logout()
+    },
+
+    renewSession: async () => {
+      const session = get().session
+      if (!session || !needsRenewal(session.token)) return
+      if (renewal) return renewal
+      const pending = api.renewSession(session.token).then(({ token }) => {
+        if (!token || get().session !== session || readSession()?.token !== session.token) return
+        const updated = { ...session, token }
+        writeSession(updated)
+        replaceSession(updated)
+      }).catch((error) => {
+        // 临时网络错误不影响原凭证的使用。
+        handleError(error, session.token)
+      }).finally(() => {
+        if (renewal === pending) renewal = undefined
+      })
+      renewal = pending
+      return pending
     },
 
     refresh: async () => {
@@ -518,6 +581,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
         groupGenerating: { ...state.groupGenerating, [id]: true },
       }))
       try {
+        token = await tokenForSend(token)
         const result = await api.groupSend(token, id, text, attachments)
         if (current(token)) {
           revision++
@@ -597,6 +661,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
       let confirmed = false
       try {
         if ((get().streamSegments[id] ?? []).some((segment) => segment.trim())) await get().refreshConversation(id)
+        token = await tokenForSend(token)
         const run = await api.send(token, id, text, attachments)
         confirmed = true
         if (current(token)) {
@@ -630,6 +695,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
       if (get().generating[id] || sending.has(id)) throw new Error(t('当前还有任务未完成，请稍后再修改'))
       sending.add(id)
       try {
+        token = await tokenForSend(token)
         const run = await api.resend(token, id, messageId, text)
         if (current(token)) {
           revision++

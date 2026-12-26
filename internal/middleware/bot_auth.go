@@ -18,17 +18,18 @@ func BotUser(c *gin.Context) {
 		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"code": 401, "msg": "Authentication required"})
 		return
 	}
-	id, err := jwt.ParseUserToken(token, config.GlobalConfig.Jwt.Secret)
+	claims, err := jwt.ParseUserClaims(token, config.GlobalConfig.Jwt.Secret)
 	if err != nil {
 		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"code": 401, "msg": "Authentication required"})
 		return
 	}
-	user, err := repositories.NewUserRepository().GetByID(uint(id))
+	user, err := repositories.NewUserRepository().GetByID(uint(claims.UserID))
 	if err != nil || user.IsDelete {
 		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"code": 401, "msg": "Authentication required"})
 		return
 	}
 	c.Header("Cache-Control", "private, no-store")
-	c.Set("user_id", id)
+	c.Set("user_id", claims.UserID)
+	c.Set("token_expires_at", claims.ExpiresAt.Time)
 	c.Next()
 }

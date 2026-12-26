@@ -499,6 +499,7 @@ export default {
     "留空则不修改密码": "Leave blank to keep the password unchanged",
     "留空则使用压缩包文件名": "Leave blank to use the archive file name",
     "留空则保留原 Token": "Leave blank to keep the existing token",
+    "记住登录状态": "Keep me signed in",
     "登录": "Sign in",
     "登录中…": "Signing in…",
     "登录你的 AI 工作区": "Sign in to your AI workspace",
