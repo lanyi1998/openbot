@@ -4,7 +4,7 @@ import { Pencil, Plus, Sparkles, Trash2, Upload, X } from 'lucide-react'
 import { adminApi, type GatewayAPI } from '../api'
 import { useAdminStore } from '../store'
 import type { AdminSkill } from '../types'
-import { Alert, CardHeader, EmptyState, LoadingState, MessageDialog, PageHeader, Panel, formatDateTime, useAdminLoad } from '../ui'
+import { Alert, CardHeader, EmptyState, LoadingState, MessageDialog, PageHeader, Panel, Switch, SwitchField, formatDateTime, useAdminLoad } from '../ui'
 
 function SkillDialog({ token, skillName, initial, onClose, onSaved }: { token: string; skillName?: string; initial?: { name: string; content: string }; onClose: () => void; onSaved: (message: string) => void }) {
   const editing = !!skillName
@@ -199,13 +199,7 @@ function UploadSkillDialog({ token, onClose, onUploaded }: { token: string; onCl
             <span className="mb-1.5 block text-sm font-medium">{t("Skill 名称")} <span className="font-normal text-base-content/40">{t("压缩包根目录为 SKILL.md 时使用")}</span></span>
             <input value={name} maxLength={64} onChange={(event) => setName(event.target.value)} placeholder={t("留空则使用压缩包文件名")} className="input h-10 w-full rounded-xl border-base-300 font-mono shadow-none" />
           </label>
-          <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-base-300/70 bg-base-200/20 px-4 py-3.5 text-sm">
-            <span>
-              <span className="block font-medium">{t("覆盖同名 Skill")}</span>
-              <span className="mt-0.5 block text-xs text-base-content/45">{t("关闭时遇到同名 Skill 会提示冲突，不修改现有内容")}</span>
-            </span>
-            <input type="checkbox" checked={overwrite} onChange={(event) => setOverwrite(event.target.checked)} className="toggle toggle-sm" />
-          </label>
+          <SwitchField title={t("覆盖同名 Skill")} description={t("关闭时遇到同名 Skill 会提示冲突，不修改现有内容")} active={overwrite} onToggle={() => setOverwrite(!overwrite)} />
           <p className="text-xs text-base-content/45">{t("限制：ZIP 不超过 32MB，解压后不超过 64MB，最多 500 个文件；不允许符号链接、隐藏文件或包含 .. 的路径。")}</p>
           {error && <p className="rounded-xl bg-error/10 px-3 py-2 text-sm text-error" role="alert">{error}</p>}
           <div className="flex items-center justify-end gap-2 border-t border-base-300/70 pt-5">
@@ -303,9 +297,7 @@ export default function Skills() {
                       <div className="line-clamp-2 whitespace-normal">{skill.description || '—'}</div>
                     </td>
                     <td className="whitespace-nowrap px-4 py-4">
-                      <label className="flex cursor-pointer items-center" title={t("停用后 Bot 无法发现和读取该 Skill")}>
-                        <input type="checkbox" checked={skill.enabled} disabled={busyName !== null} onChange={(event) => void toggleSkill(skill, event.target.checked)} className="toggle toggle-sm" aria-label={t("启用 Skill")} />
-                      </label>
+                      <Switch active={skill.enabled} disabled={busyName !== null} label={skill.enabled ? t('停用 Skill') : t('启用 Skill')} onToggle={() => void toggleSkill(skill, !skill.enabled)} />
                     </td>
                     <td className="whitespace-nowrap px-4 py-4 tabular-nums text-base-content/60">{formatDateTime(skill.updatedAt)}</td>
                     <td className="whitespace-nowrap py-4 pl-4 pr-6 text-right">

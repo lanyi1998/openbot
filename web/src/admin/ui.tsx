@@ -131,6 +131,19 @@ export function Switch({ active, disabled, label, onToggle }: { active: boolean;
   )
 }
 
+// Labeled switch row used inside dialogs and forms.
+export function SwitchField({ title, description, active, disabled, onToggle }: { title: string; description: string; active: boolean; disabled?: boolean; onToggle: () => void }) {
+  return (
+    <div className="flex items-center justify-between gap-4 rounded-xl border border-base-300/70 bg-base-200/20 px-4 py-3.5 text-sm">
+      <span>
+        <span className="block font-medium">{title}</span>
+        <span className="mt-0.5 block text-xs text-base-content/45">{description}</span>
+      </span>
+      <Switch active={active} disabled={disabled} label={title} onToggle={onToggle} />
+    </div>
+  )
+}
+
 export function formatCount(value: number | null | undefined) {
   return value == null ? '—' : value.toLocaleString(intlLocale())
 }

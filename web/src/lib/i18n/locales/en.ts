@@ -46,6 +46,7 @@ export default {
     "Skill 已创建。": "Skill created.",
     "Skill 已删除。": "Skill deleted.",
     "启用 Skill": "Enable Skill",
+    "停用 Skill": "Disable Skill",
     "停用后 Bot 无法发现和读取该 Skill": "When disabled, Bots can neither discover nor read this Skill",
     "切换 Skill 状态失败": "Failed to change Skill status",
     "Streamable HTTP 地址": "Streamable HTTP endpoint",

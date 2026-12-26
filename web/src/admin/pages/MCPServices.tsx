@@ -4,7 +4,7 @@ import { Check, Pencil, Plug, PlugZap, Plus, RefreshCw, Search, Trash2, X } from
 import { adminApi } from '../api'
 import { useAdminStore } from '../store'
 import type { AdminMCPServer, AdminMCPTool } from '../types'
-import { Alert, CardHeader, EmptyState, LoadingState, MessageDialog, PageHeader, Panel, Switch, useAdminLoad } from '../ui'
+import { Alert, CardHeader, EmptyState, LoadingState, MessageDialog, PageHeader, Panel, Switch, SwitchField, useAdminLoad } from '../ui'
 
 interface MCPFormState {
   name: string
@@ -200,13 +200,7 @@ function MCPDialog({ token, server, onClose, onChanged }: { token: string; serve
               <input type="url" required value={form.endpoint} onChange={(event) => update('endpoint', event.target.value)} placeholder="https://example.com/mcp" className="input h-10 w-full rounded-xl border-base-300 shadow-none" />
             </label>
             <ToolPicker token={token} serverId={server?.id} endpoint={form.endpoint} bearerToken={form.token} value={form.allowedTools} onChange={(value) => update('allowedTools', value)} />
-            <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-base-300/70 bg-base-200/20 px-4 py-3.5 text-sm">
-              <span>
-                <span className="block font-medium">{t("启用该服务")}</span>
-                <span className="mt-0.5 block text-xs text-base-content/45">{t("停用后 Bot 无法发现该服务的工具")}</span>
-              </span>
-              <input type="checkbox" checked={form.enabled} onChange={(event) => update('enabled', event.target.checked)} className="toggle toggle-sm" />
-            </label>
+            <SwitchField title={t("启用该服务")} description={t("停用后 Bot 无法发现该服务的工具")} active={form.enabled} onToggle={() => update('enabled', !form.enabled)} />
             {error && <p className="rounded-xl bg-error/10 px-3 py-2 text-sm text-error" role="alert">{error}</p>}
             <div className="flex items-center justify-end gap-2 border-t border-base-300/70 pt-5">
               <button type="button" className="btn h-10 rounded-xl border-base-300 bg-base-100 px-4 shadow-none hover:bg-base-200" disabled={busy || testing} onClick={() => void test()}>{testing ? t('测试中…') : t('测试并发现工具')}</button>

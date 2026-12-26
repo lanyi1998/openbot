@@ -4,7 +4,7 @@ import { Check, Cpu, Pencil, PlugZap, Plus, RefreshCw, Search, Trash2, X } from 
 import { adminApi } from '../api'
 import { useAdminStore } from '../store'
 import type { AdminLLMInput, AdminLLMModel } from '../types'
-import { Alert, CardHeader, EmptyState, LoadingState, MessageDialog, PageHeader, Panel, Switch, formatCount, useAdminLoad } from '../ui'
+import { Alert, CardHeader, EmptyState, LoadingState, MessageDialog, PageHeader, Panel, Switch, SwitchField, formatCount, useAdminLoad } from '../ui'
 
 function emptyModelForm(): AdminLLMInput {
   return { name: '', apiFormat: 'openai', baseUrl: '', model: '', apiKey: '', contextChars: 131072, enableTools: true, enableVision: true, enabled: true, isDefault: false }
@@ -15,18 +15,6 @@ function formFromModel(model: AdminLLMModel): AdminLLMInput {
     name: model.name, apiFormat: model.apiFormat, baseUrl: model.baseUrl, model: model.model, apiKey: '',
     contextChars: model.contextChars, enableTools: true, enableVision: model.enableVision, enabled: model.enabled, isDefault: model.isDefault,
   }
-}
-
-function Toggle({ checked, onChange, title, description }: { checked: boolean; onChange: (value: boolean) => void; title: string; description: string }) {
-  return (
-    <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-base-300/70 bg-base-200/20 px-4 py-3.5 text-sm">
-      <span>
-        <span className="block font-medium">{title}</span>
-        <span className="mt-0.5 block text-xs text-base-content/45">{description}</span>
-      </span>
-      <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} className="toggle toggle-sm" />
-    </label>
-  )
 }
 
 function ModelFields({ form, hasKey, token, modelId, onChange }: { form: AdminLLMInput; hasKey?: boolean; token: string; modelId: number | null; onChange: (next: AdminLLMInput) => void }) {
@@ -144,7 +132,7 @@ function ModelFields({ form, hasKey, token, modelId, onChange }: { form: AdminLL
           </span>
         </label>
       </div>
-      <Toggle title={t("启用图片输入")} description={t("支持视觉的模型可读取用户发送的图片")} checked={form.enableVision} onChange={(value) => update('enableVision', value)} />
+      <SwitchField title={t("启用图片输入")} description={t("支持视觉的模型可读取用户发送的图片")} active={form.enableVision} onToggle={() => update('enableVision', !form.enableVision)} />
     </>
   )
 }
