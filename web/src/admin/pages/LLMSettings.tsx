@@ -4,7 +4,7 @@ import { AlertTriangle, Check, CheckCircle2, Cpu, Pencil, PlugZap, Plus, Refresh
 import { adminApi } from '../api'
 import { useAdminStore } from '../store'
 import type { AdminLLMInput, AdminLLMModel } from '../types'
-import { Alert, CardHeader, EmptyState, LoadingState, PageHeader, Panel, formatCount, useAdminLoad } from '../ui'
+import { Alert, CardHeader, EmptyState, LoadingState, PageHeader, Panel, Switch, formatCount, useAdminLoad } from '../ui'
 
 function emptyModelForm(): AdminLLMInput {
   return { name: '', apiFormat: 'openai', baseUrl: '', model: '', apiKey: '', contextChars: 131072, enableTools: true, enableVision: true, enabled: true, isDefault: false }
@@ -237,20 +237,7 @@ function ModelDialog({ token, model, onClose, onChanged }: { token: string; mode
 }
 
 function DefaultSwitch({ active, disabled, onSelect }: { active: boolean; disabled?: boolean; onSelect: () => void }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={active}
-      aria-label={active ? t('当前默认模型') : t('设为默认模型')}
-      title={active ? t('当前默认模型') : t('设为默认模型')}
-      disabled={disabled || active}
-      onClick={onSelect}
-      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors disabled:cursor-default ${active ? 'bg-primary' : 'bg-base-300'}`}
-    >
-      <span className={`size-4 rounded-full bg-white shadow-sm transition-transform ${active ? 'translate-x-[18px]' : 'translate-x-0.5'}`} />
-    </button>
-  )
+  return <Switch active={active} disabled={disabled || active} label={active ? t('当前默认模型') : t('设为默认模型')} onToggle={onSelect} />
 }
 
 export default function LLMSettings() {

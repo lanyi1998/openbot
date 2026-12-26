@@ -4,7 +4,7 @@ import { Check, ChevronDown, Plug, Plus, RefreshCw, Search, Trash2, X } from 'lu
 import { adminApi } from '../api'
 import { useAdminStore } from '../store'
 import type { AdminMCPServer, AdminMCPTool } from '../types'
-import { Alert, EmptyState, LoadingState, PageHeader, Panel, useAdminLoad } from '../ui'
+import { Alert, EmptyState, LoadingState, PageHeader, Panel, Switch, useAdminLoad } from '../ui'
 
 interface MCPFormState {
   name: string
@@ -121,7 +121,7 @@ function ToolPicker({ token, serverId, endpoint, bearerToken, value, onChange }:
   )
 }
 
-function MCPServerCard({ server, token, onChanged }: { server: AdminMCPServer; token: string; onChanged: () => Promise<void> | void }) {
+function MCPServerCard({ server, token, onChanged, onError }: { server: AdminMCPServer; token: string; onChanged: () => Promise<void> | void; onError: (message: string) => void }) {
   const [form, setForm] = useState<MCPFormState>({ name: server.name, endpoint: server.endpoint, token: '', allowedTools: server.allowedTools, enabled: server.enabled })
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<{ kind: 'success' | 'error'; text: string; tools?: AdminMCPTool[] } | null>(null)
@@ -130,13 +130,27 @@ function MCPServerCard({ server, token, onChanged }: { server: AdminMCPServer; t
     setForm((current) => ({ ...current, [key]: value }))
   }
 
+  async function toggleEnabled() {
+    if (busy) return
+    setBusy(true)
+    onError('')
+    try {
+      await adminApi.saveMCP(token, { id: server.id, name: server.name, endpoint: server.endpoint, token: '', allowedTools: server.allowedTools, enabled: !server.enabled })
+      await onChanged()
+    } catch (err) {
+      onError(err instanceof Error ? err.message : t('保存 MCP 服务失败'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy) return
     setBusy(true)
     setResult(null)
     try {
-      await adminApi.saveMCP(token, { id: server.id, ...form })
+      await adminApi.saveMCP(token, { id: server.id, ...form, enabled: server.enabled })
       setResult({ kind: 'success', text: t('已保存。') })
       await onChanged()
     } catch (err) {
@@ -182,14 +196,15 @@ function MCPServerCard({ server, token, onChanged }: { server: AdminMCPServer; t
           <div className="flex min-w-0 items-center gap-3.5">
             <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-base-200 text-base-content/55"><Plug size={18} strokeWidth={1.8} /></span>
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="truncate font-medium">{server.name}</span>
-                <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${server.enabled ? 'bg-success/10 text-success' : 'bg-base-200 text-base-content/50'}`}>{server.enabled ? t('已启用') : t('已停用')}</span>
-              </div>
+              <div className="truncate font-medium">{server.name}</div>
               <div className="mt-1 truncate font-mono text-xs text-base-content/45">{server.endpoint}</div>
             </div>
           </div>
-          <ChevronDown size={17} className="shrink-0 text-base-content/35 transition-transform duration-150 group-open:rotate-180" />
+          <div className="flex shrink-0 items-center gap-3">
+            <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${server.enabled ? 'bg-success/10 text-success' : 'bg-base-200 text-base-content/50'}`}>{server.enabled ? t('已启用') : t('已停用')}</span>
+            <Switch active={server.enabled} disabled={busy} label={server.enabled ? t('停用该服务') : t('启用该服务')} onToggle={() => void toggleEnabled()} />
+            <ChevronDown size={17} className="shrink-0 text-base-content/35 transition-transform duration-150 group-open:rotate-180" />
+          </div>
         </summary>
         <div className="border-t border-base-300/70 px-6 py-5">
           <form onSubmit={(event) => void save(event)} className="grid gap-5">
@@ -208,13 +223,6 @@ function MCPServerCard({ server, token, onChanged }: { server: AdminMCPServer; t
               <input type="url" required value={form.endpoint} onChange={(event) => update('endpoint', event.target.value)} className="input h-10 w-full rounded-xl border-base-300 shadow-none" />
             </label>
             <ToolPicker token={token} serverId={server.id} endpoint={form.endpoint} bearerToken={form.token} value={form.allowedTools} onChange={(value) => update('allowedTools', value)} />
-            <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-base-300/70 bg-base-200/20 px-4 py-3.5 text-sm">
-              <span>
-                <span className="block font-medium">{t("启用该服务")}</span>
-                <span className="mt-0.5 block text-xs text-base-content/45">{t("停用后 Bot 无法发现该服务的工具")}</span>
-              </span>
-              <input type="checkbox" checked={form.enabled} onChange={(event) => update('enabled', event.target.checked)} className="toggle toggle-sm" />
-            </label>
             {result && (
               <div className={`rounded-xl px-4 py-3 text-sm ${result.kind === 'success' ? 'bg-success/10 text-success' : 'bg-error/10 text-error'}`} role={result.kind === 'error' ? 'alert' : 'status'}>
                 <div className="flex flex-col items-start gap-1.5">
@@ -315,7 +323,7 @@ function AddMCPDialog({ token, onClose, onCreated }: { token: string; onClose: (
 
 export default function MCPServices() {
   const token = useAdminStore((state) => state.session!.token)
-  const { data, loading, error, reload } = useAdminLoad(() => adminApi.mcpList(token), [token])
+  const { data, loading, error, setError, reload } = useAdminLoad(() => adminApi.mcpList(token), [token])
   const [adding, setAdding] = useState(false)
 
   return (
@@ -336,7 +344,7 @@ export default function MCPServices() {
                 <h2 className="text-sm font-medium text-base-content/55">{t("已配置的服务")}</h2>
                 <span className="text-xs text-base-content/40">{data.length} {t("个服务")}</span>
               </div>
-              {data.map((server) => <MCPServerCard key={server.id} server={server} token={token} onChanged={reload} />)}
+              {data.map((server) => <MCPServerCard key={server.id} server={server} token={token} onChanged={reload} onError={setError} />)}
             </div>
           )}
           {adding && (

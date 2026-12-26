@@ -113,6 +113,24 @@ export function StatusPill({ active, activeLabel = t('正常'), inactiveLabel = 
   )
 }
 
+// Row-level switch. It stops the click from toggling an enclosing <details>.
+export function Switch({ active, disabled, label, onToggle }: { active: boolean; disabled?: boolean; label: string; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={active}
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={(event) => { event.preventDefault(); event.stopPropagation(); onToggle() }}
+      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors disabled:cursor-default ${active ? 'bg-primary' : 'bg-base-300'}`}
+    >
+      <span className={`size-4 rounded-full bg-white shadow-sm transition-transform ${active ? 'translate-x-[18px]' : 'translate-x-0.5'}`} />
+    </button>
+  )
+}
+
 export function formatCount(value: number | null | undefined) {
   return value == null ? '—' : value.toLocaleString(intlLocale())
 }

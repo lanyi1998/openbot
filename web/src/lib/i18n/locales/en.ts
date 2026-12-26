@@ -241,6 +241,7 @@ export default {
     "启用": "Enable",
     "启用图片输入": "Enable image input",
     "启用该服务": "Enable this service",
+    "停用该服务": "Disable this service",
     "图片": "Image",
     "图片输入": "Image input",
     "图片预览": "Image preview",
