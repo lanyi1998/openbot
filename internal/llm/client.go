@@ -240,12 +240,16 @@ func (c Client) settingsAndKey(ctx context.Context) (models.LLMSettings, string,
 		if err == nil && bot.LLMID != "" {
 			settings, key, err := c.userLLMSettingsAndKey(bot.UserID, bot.LLMID)
 			if err != nil {
-				return models.LLMSettings{}, "", fmt.Errorf("%w: user model settings are incomplete or unavailable", ErrUnavailable)
+				wrapped := fmt.Errorf("%w: user model settings are incomplete or unavailable", ErrUnavailable)
+				if Retryable(err) {
+					return models.LLMSettings{}, "", MarkRetryable(wrapped)
+				}
+				return models.LLMSettings{}, "", wrapped
 			}
 			return settings, key, nil
 		}
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-			return models.LLMSettings{}, "", fmt.Errorf("%w: unable to load Bot model settings", ErrUnavailable)
+			return models.LLMSettings{}, "", MarkRetryable(fmt.Errorf("%w: unable to load Bot model settings", ErrUnavailable))
 		}
 	}
 	settings, err := c.loadDefaultModel()
@@ -253,8 +257,10 @@ func (c Client) settingsAndKey(ctx context.Context) (models.LLMSettings, string,
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		return settings, "", fmt.Errorf("%w: model settings are missing", ErrUnavailable)
-	case err != nil:
+	case errors.Is(err, ErrUnavailable):
 		return settings, "", fmt.Errorf("%w: model settings are unavailable", ErrUnavailable)
+	case err != nil:
+		return settings, "", MarkRetryable(fmt.Errorf("%w: unable to load model settings", ErrUnavailable))
 	default:
 		if c.Config == nil {
 			return settings, "", fmt.Errorf("%w: credential configuration is missing", ErrUnavailable)
@@ -310,6 +316,14 @@ func Retryable(err error) bool {
 	return errors.As(err, &target)
 }
 
+// interruptedError keeps context.Canceled in the error chain so callers can tell a
+// cancellation apart from a real model failure.
+type interruptedError struct{ err error }
+
+func (e interruptedError) Error() string { return e.err.Error() }
+
+func (e interruptedError) Unwrap() []error { return []error{e.err, context.Canceled} }
+
 func transportError(err error) error {
 	var dns *net.DNSError
 	var network net.Error
@@ -326,7 +340,7 @@ func transportError(err error) error {
 	}
 	result := fmt.Errorf("%w: %s", ErrUnavailable, reason)
 	if errors.Is(err, context.Canceled) {
-		return result
+		return interruptedError{result}
 	}
 	return MarkRetryable(result)
 }
@@ -559,7 +573,11 @@ func parseStream(body io.Reader, onDelta func(string)) (Message, Usage, error) {
 			if errors.Is(err, io.EOF) {
 				break
 			}
-			return Message{FinishReason: finishReason}, usage, MarkRetryable(fmt.Errorf("%w: model stream was interrupted", ErrUnavailable))
+			interrupted := fmt.Errorf("%w: model stream was interrupted", ErrUnavailable)
+			if errors.Is(err, context.Canceled) {
+				return Message{FinishReason: finishReason}, usage, interruptedError{interrupted}
+			}
+			return Message{FinishReason: finishReason}, usage, MarkRetryable(interrupted)
 		}
 	}
 	message := Message{Role: "assistant", Content: content.String(), FinishReason: finishReason}

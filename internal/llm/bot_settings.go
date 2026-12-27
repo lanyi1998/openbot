@@ -2,6 +2,8 @@ package llm
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
 
 	"project/internal/credentials"
@@ -250,7 +252,10 @@ func (c Client) TestUserLLM(ctx context.Context, user uint64, input UserLLMInput
 func (c Client) userLLMSettingsAndKey(user uint64, llmID string) (models.LLMSettings, string, error) {
 	var row models.UserLLM
 	if err := c.DB.Select("id", "user_id", "api_format", "base_url", "model", "secret").Where("id = ? AND user_id = ?", llmID, user).First(&row).Error; err != nil {
-		return models.LLMSettings{}, "", ErrUnavailable
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return models.LLMSettings{}, "", ErrUnavailable
+		}
+		return models.LLMSettings{}, "", MarkRetryable(fmt.Errorf("%w: unable to load user model settings", ErrUnavailable))
 	}
 	if row.BaseURL == "" || row.Model == "" || row.Secret == "" || c.Config == nil {
 		return models.LLMSettings{}, "", ErrUnavailable
