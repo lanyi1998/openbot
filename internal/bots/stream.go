@@ -3,6 +3,7 @@ package bots
 import (
 	"strings"
 	"sync"
+	"time"
 )
 
 // StreamHub fans out assistant reply segments to subscribers for each active run.
@@ -12,8 +13,13 @@ type StreamHub struct {
 	runs map[string]*runStream
 }
 
+type ReplySegment struct {
+	Content   string
+	CreatedAt time.Time
+}
+
 type runStream struct {
-	segments []string
+	segments []ReplySegment
 	done     bool
 	status   string
 	waiters  map[chan struct{}]struct{}
@@ -61,9 +67,13 @@ func (h *StreamHub) Write(runID string, segment int, delta string) {
 		return
 	}
 	for len(run.segments) <= segment {
-		run.segments = append(run.segments, "")
+		run.segments = append(run.segments, ReplySegment{})
 	}
-	run.segments[segment] += delta
+	part := &run.segments[segment]
+	if part.CreatedAt.IsZero() && strings.TrimSpace(delta) != "" {
+		part.CreatedAt = time.Now()
+	}
+	part.Content += delta
 	run.notify()
 }
 
@@ -79,6 +89,14 @@ func (h *StreamHub) SegmentWriter(runID string, segment int) func(string) {
 	}
 }
 
+func joinReplies(segments []ReplySegment) string {
+	parts := make([]string, len(segments))
+	for i, segment := range segments {
+		parts[i] = segment.Content
+	}
+	return joinSegments(parts)
+}
+
 func joinSegments(segments []string) string {
 	parts := make([]string, 0, len(segments))
 	for _, segment := range segments {
@@ -92,19 +110,19 @@ func joinSegments(segments []string) string {
 // Finalize persists the visible text before closing the stream. Concurrent writes
 // cannot change the snapshot after the terminal status has been saved.
 func (h *StreamHub) Finalize(runID, status string, persist func(string) error) error {
-	return h.FinalizeSegments(runID, status, func(segments []string) error {
-		return persist(joinSegments(segments))
+	return h.FinalizeSegments(runID, status, func(segments []ReplySegment) error {
+		return persist(joinReplies(segments))
 	})
 }
 
 // FinalizeSegments persists the visible assistant message segments before closing the stream.
-func (h *StreamHub) FinalizeSegments(runID, status string, persist func([]string) error) error {
+func (h *StreamHub) FinalizeSegments(runID, status string, persist func([]ReplySegment) error) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	run := h.runs[runID]
-	var segments []string
+	var segments []ReplySegment
 	if run != nil {
-		segments = append([]string(nil), run.segments...)
+		segments = append([]ReplySegment(nil), run.segments...)
 	}
 	if err := persist(segments); err != nil {
 		return err
@@ -133,13 +151,13 @@ func (h *StreamHub) Subscribe(runID string) *StreamSubscription {
 func (s *StreamSubscription) Snapshot() (text string, done bool, status string) {
 	s.hub.mu.Lock()
 	defer s.hub.mu.Unlock()
-	return joinSegments(s.run.segments), s.run.done, s.run.status
+	return joinReplies(s.run.segments), s.run.done, s.run.status
 }
 
-func (s *StreamSubscription) SnapshotSegments() (segments []string, done bool, status string) {
+func (s *StreamSubscription) SnapshotSegments() (segments []ReplySegment, done bool, status string) {
 	s.hub.mu.Lock()
 	defer s.hub.mu.Unlock()
-	return append([]string(nil), s.run.segments...), s.run.done, s.run.status
+	return append([]ReplySegment(nil), s.run.segments...), s.run.done, s.run.status
 }
 
 func (s *StreamSubscription) Notify() <-chan struct{} { return s.wake }

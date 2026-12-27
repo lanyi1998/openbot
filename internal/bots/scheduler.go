@@ -461,7 +461,7 @@ func (s *Scheduler) failWithUsage(run models.BotRun, message, stage string, caus
 	}
 	userMessage := friendlyFailureMessage(run.ID, stage, message, cause, failure)
 	failed := false
-	err := s.finalizeStreamSegments(run.ID, Failed, func(segments []string) error {
+	err := s.finalizeStreamSegments(run.ID, Failed, func(segments []ReplySegment) error {
 		return s.Store.DB.Transaction(func(tx *gorm.DB) error {
 			result := tx.Model(&models.BotRun{}).Where("id = ? AND user_id = ? AND bot_id = ? AND status IN ?", run.ID, run.UserID, run.BotID, []string{Running, Queued}).
 				Updates(map[string]any{"status": Failed, "error": userMessage, "failure_stage": clip(failure.Stage, 80), "failure_detail": clip(failure.Detail, 1000), "finished_at": time.Now(), "input_tokens": usage.Input, "output_tokens": usage.Output})
@@ -486,7 +486,7 @@ func (s *Scheduler) failWithUsage(run models.BotRun, message, stage string, caus
 func (s *Scheduler) Cancel(user uint64, botID, runID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.finalizeStreamSegments(runID, Cancelled, func(segments []string) error {
+	if err := s.finalizeStreamSegments(runID, Cancelled, func(segments []ReplySegment) error {
 		return s.Store.cancelWithReplies(user, botID, runID, segments)
 	}); err != nil {
 		return err
@@ -626,7 +626,7 @@ func (s *Scheduler) Execute(ctx context.Context, runID, token string, skills []s
 		s.failWithUsage(run, message, stage, err, usage)
 		return err
 	}
-	if err := s.finishSegments(run, output.visibleSegments(), usage); err != nil {
+	if err := s.finishSegments(run, output.segments, usage); err != nil {
 		s.failWithUsage(run, "Bot execution did not complete", "Persist response", err, usage)
 		return err
 	}
@@ -638,7 +638,14 @@ func (s *Scheduler) finish(run models.BotRun, reply string, usage llm.Usage) err
 }
 
 func (s *Scheduler) finishSegments(run models.BotRun, segments []string, usage llm.Usage) error {
-	err := s.finalizeStreamSegments(run.ID, Completed, func(_ []string) error {
+	err := s.finalizeStreamSegments(run.ID, Completed, func(streamed []ReplySegment) error {
+		replies := make([]ReplySegment, len(segments))
+		for i, content := range segments {
+			replies[i].Content = content
+			if i < len(streamed) {
+				replies[i].CreatedAt = streamed[i].CreatedAt
+			}
+		}
 		return s.Store.DB.Transaction(func(tx *gorm.DB) error {
 			result := tx.Model(&models.BotRun{}).Where("id = ? AND user_id = ? AND bot_id = ? AND status = ?", run.ID, run.UserID, run.BotID, Running).
 				Updates(map[string]any{"status": Completed, "finished_at": time.Now(), "input_tokens": usage.Input, "output_tokens": usage.Output})
@@ -648,7 +655,7 @@ func (s *Scheduler) finishSegments(run models.BotRun, segments []string, usage l
 			if result.RowsAffected != 1 {
 				return ErrConflict
 			}
-			if err := saveAssistantReplies(tx, run, segments); err != nil {
+			if err := saveAssistantReplies(tx, run, replies); err != nil {
 				return err
 			}
 			return tx.Model(&models.Bot{}).Where("user_id = ? AND id = ?", run.UserID, run.BotID).Update("updated_at", time.Now()).Error
@@ -660,7 +667,7 @@ func (s *Scheduler) finishSegments(run models.BotRun, segments []string, usage l
 	return err
 }
 
-func (s *Scheduler) finalizeStreamSegments(runID, status string, persist func([]string) error) error {
+func (s *Scheduler) finalizeStreamSegments(runID, status string, persist func([]ReplySegment) error) error {
 	if s.Streams == nil {
 		return persist(nil)
 	}

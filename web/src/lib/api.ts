@@ -17,6 +17,7 @@ export interface Run {
 export interface RunStreamEvent {
   delta?: string
   segment?: number
+  createdAt?: number
   reset?: boolean
   done?: boolean
   status?: string

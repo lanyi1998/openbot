@@ -128,3 +128,44 @@ func TestTerminalRunPreservesVisibleText(t *testing.T) {
 		})
 	}
 }
+
+func TestReplyOrderAcrossUserInterjection(t *testing.T) {
+	store := testStore(t)
+	bot, err := store.Create(10, BotForm{Name: "Progress Bot"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := store.Enqueue(10, bot.ID, "first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.DB.Model(&run).Update("status", Running).Error; err != nil {
+		t.Fatal(err)
+	}
+	scheduler := NewScheduler(store, nil, nil, 1)
+	sub := scheduler.Subscribe(run.ID)
+	defer sub.Close()
+	scheduler.Streams.Write(run.ID, 0, "one")
+	scheduler.Streams.Write(run.ID, 1, " ")
+	scheduler.Streams.Write(run.ID, 2, "two")
+	active, err := store.Enqueue(10, bot.ID, "second")
+	if err != nil || active.ID != run.ID {
+		t.Fatalf("expected same run: %+v %v", active, err)
+	}
+	scheduler.Streams.Write(run.ID, 2, "!")
+	scheduler.Streams.Write(run.ID, 3, "three")
+	parts, _, _ := sub.SnapshotSegments()
+	if err := scheduler.finishSegments(run, []string{"one", " ", "two!", "three"}, llm.Usage{}); err != nil {
+		t.Fatal(err)
+	}
+	messages, err := store.Timeline(10, bot.ID, 0)
+	if err != nil || len(messages) != 5 {
+		t.Fatalf("timeline: %+v %v", messages, err)
+	}
+	if !parts[2].CreatedAt.Equal(messages[3].CreatedAt) || !parts[3].CreatedAt.Equal(messages[4].CreatedAt) {
+		t.Fatal("stream timestamps changed on save")
+	}
+	if !messages[3].CreatedAt.Before(messages[1].CreatedAt) || !messages[4].CreatedAt.After(messages[1].CreatedAt) {
+		t.Fatalf("incorrect reply times: %+v", messages)
+	}
+}

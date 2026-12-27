@@ -1,7 +1,7 @@
 import { t } from '../lib/i18n'
 import { ArrowDown, Clock3, Copy, Pencil, Sparkles } from 'lucide-react'
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { Bot, Message } from '../lib/types'
+import type { Bot, Message, ReplySegment } from '../lib/types'
 import { copyText, formatDate, formatTime } from '../lib/format'
 import BotAvatar from './BotAvatar'
 import AttachmentItem, { isImageAttachment } from './AttachmentItem'
@@ -11,7 +11,7 @@ import TypingDots from './TypingDots'
 interface ConversationProps {
   bot: Bot
   messages: Message[]
-  streamSegments: string[]
+  streamSegments: ReplySegment[]
   pendingRunId?: string
   streamRunId?: string
   generating: boolean
@@ -163,8 +163,18 @@ export default function Conversation({ bot, messages, streamSegments, pendingRun
     }
     return replies
   }, [messages])
-  const historyEntries = useMemo(() => messages.map((message, index) => {
-    const previous = messages[index - 1]
+  const hasLiveReply = streamSegments.some((segment) => segment.content.trim())
+  const replyRunId = hasLiveReply ? streamRunId ?? pendingRunId : pendingRunId ?? streamRunId
+  const replyAnchor = replyRunId ? messages.find((message) => message.runId === replyRunId && message.role === 'user') : undefined
+  const hasSavedReply = !!replyRunId && lastReplies.has(replyRunId)
+  const timeline = useMemo(() => {
+    const replies = streamSegments.flatMap((segment, index): Message[] => segment.content.trim() ? [{
+      id: `live-${streamRunId}-${index}`, runId: streamRunId, role: 'assistant', ...segment,
+    }] : [])
+    return [...messages, ...replies].sort((a, b) => a.createdAt - b.createdAt)
+  }, [messages, streamSegments, streamRunId])
+  const entries = timeline.map((message, index) => {
+    const previous = timeline[index - 1]
     const sameRunReply = message.role === 'assistant' && !!message.runId && message.runId === previous?.runId
     const dateBreak = !previous || (!sameRunReply && (message.createdAt - previous.createdAt > 30 * 60_000 || formatDate(previous.createdAt) !== formatDate(message.createdAt)))
     const key = message.runId && lastReplies.get(message.runId) === message.id ? `reply-${message.runId}` : message.id
@@ -172,21 +182,12 @@ export default function Conversation({ bot, messages, streamSegments, pendingRun
       {dateBreak && <div className="date-divider"><span>{formatDate(message.createdAt)} {formatTime(message.createdAt)}</span></div>}
       <MessageItem message={message} bot={bot} onNotify={onNotify} onMediaLoad={onMediaLoad} onResend={onResend} resendDisabled={generating} />
     </div>
-  }), [messages, lastReplies, bot, onNotify, onMediaLoad, onResend, generating])
-
-  const liveSegments = streamSegments.filter((segment) => segment.trim() !== '')
-  const replyRunId = liveSegments.length ? streamRunId ?? pendingRunId : pendingRunId ?? streamRunId
-  const replyAnchor = replyRunId ? messages.find((message) => message.runId === replyRunId && message.role === 'user') : undefined
-  const hasSavedReply = !!replyRunId && lastReplies.has(replyRunId)
-  const liveEntries = liveSegments.map((content, index) => <div className="conversation-entry" key={`live-${replyRunId}-${index}`}>
-    <MessageItem message={{ id: `live-${replyRunId}-${index}`, runId: replyRunId, role: 'assistant', content, createdAt: replyAnchor?.createdAt ?? messages.at(-1)?.createdAt ?? Date.now() }} bot={bot} onNotify={onNotify} onMediaLoad={onMediaLoad} onResend={onResend} />
-  </div>)
-  if (generating && !hasSavedReply && (replyAnchor || liveSegments.length > 0)) {
-    liveEntries.push(<div className="conversation-entry" key={`typing-${replyRunId}`}>
+  })
+  if (generating && !hasSavedReply && (replyAnchor || hasLiveReply)) {
+    entries.push(<div className="conversation-entry" key={`typing-${replyRunId}`}>
       <MessageItem message={{ id: `typing-${replyRunId}`, runId: replyRunId, role: 'assistant', content: '', createdAt: replyAnchor?.createdAt ?? messages.at(-1)?.createdAt ?? Date.now() }} bot={bot} live onNotify={onNotify} onMediaLoad={onMediaLoad} onResend={onResend} />
     </div>)
   }
-  const entries = [...historyEntries, ...liveEntries]
 
   return (
     <div className="relative min-h-0 flex-1">

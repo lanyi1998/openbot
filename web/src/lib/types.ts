@@ -21,6 +21,11 @@ export interface Attachment {
   localUrl?: string
 }
 
+export interface ReplySegment {
+  content: string
+  createdAt: number
+}
+
 export interface Message {
   id: string
   runId?: string

@@ -5,7 +5,7 @@ import { needsRenewal } from '../lib/session'
 import { api, ApiError, clearSession, readSession, writeSession } from '../lib/api'
 import { clearAttachmentPreviews } from '../lib/attachmentPreview'
 import type { Session } from '../lib/api'
-import type { Attachment, Bot, BotForm, GroupChat, GroupForm, GroupMessage, LLMInput, LiveGroupTurn, Message, UserProfile } from '../lib/types'
+import type { Attachment, Bot, BotForm, GroupChat, GroupForm, GroupMessage, LLMInput, LiveGroupTurn, Message, ReplySegment, UserProfile } from '../lib/types'
 
 interface ChatState {
   session: Session | null
@@ -15,7 +15,7 @@ interface ChatState {
   activeBotId: string
   pendingRuns: Record<string, string | undefined>
   generating: Record<string, boolean>
-  streamSegments: Record<string, string[]>
+  streamSegments: Record<string, ReplySegment[]>
   streamRuns: Record<string, string | undefined>
   hasOlder: Record<string, boolean>
   loaded: boolean
@@ -80,7 +80,7 @@ const empty = {
   activeBotId: '',
   pendingRuns: {} as Record<string, string | undefined>,
   generating: {} as Record<string, boolean>,
-  streamSegments: {} as Record<string, string[]>,
+  streamSegments: {} as Record<string, ReplySegment[]>,
   streamRuns: {} as Record<string, string | undefined>,
   hasOlder: {} as Record<string, boolean>,
   groups: [] as GroupChat[],
@@ -174,10 +174,10 @@ export const useChatStore = create<ChatState>()((set, get) => {
     const controller = new AbortController()
     const connection = { runId, controller }
     streams.set(id, connection)
-    const received: string[] = []
-    let bufferedSegments: string[] | undefined
+    const received: ReplySegment[] = []
+    let bufferedSegments: ReplySegment[] | undefined
     let renderFrame: number | undefined
-    let previousSegments: string[] = []
+    let previousSegments: ReplySegment[] = []
     function flushSegments() {
       if (renderFrame !== undefined) window.cancelAnimationFrame(renderFrame)
       renderFrame = undefined
@@ -202,13 +202,17 @@ export const useChatStore = create<ChatState>()((set, get) => {
         if (!current(token) || streams.get(id) !== connection || get().streamRuns[id] !== runId) return
         if (!event.delta) return
         const index = event.segment ?? 0
-        received[index] = (received[index] ?? '') + event.delta
-        const next: string[] = []
+        const part = received[index]
+        received[index] = {
+          content: (part?.content ?? '') + event.delta,
+          createdAt: event.createdAt ?? part?.createdAt ?? previousSegments[index]?.createdAt ?? Date.now(),
+        }
+        const next: ReplySegment[] = []
         for (let i = 0; i < Math.max(received.length, previousSegments.length); i++) {
-          const text = received[i] ?? ''
-          const old = previousSegments[i] ?? ''
+          const text = received[i]
+          const old = previousSegments[i]
           if (!text) { if (old) next[i] = old; continue }
-          next[i] = old && old.startsWith(text) ? old : text
+          next[i] = old && old.createdAt === text.createdAt && old.content.startsWith(text.content) ? old : text
         }
         bufferedSegments = next
         if (renderFrame === undefined) renderFrame = window.requestAnimationFrame(flushSegments)
@@ -445,8 +449,8 @@ export const useChatStore = create<ChatState>()((set, get) => {
           const running = !!pending || sending.has(id)
           const streamSegments = { ...state.streamSegments }
           const streamRuns = { ...state.streamRuns }
-          const displayed = (streamSegments[id] ?? []).filter((segment) => segment.trim() !== '')
-          const persisted = displayed.length > 0 && displayed.every((segment) => latest.some((message) => message.runId === streamRuns[id] && message.role === 'assistant' && message.content.startsWith(segment)))
+          const displayed = (streamSegments[id] ?? []).filter((segment) => segment.content.trim() !== '')
+          const persisted = displayed.length > 0 && displayed.every((segment) => latest.some((message) => message.runId === streamRuns[id] && message.role === 'assistant' && message.content.startsWith(segment.content)))
           if (persisted || (!running && displayed.length === 0)) {
             delete streamSegments[id]
             delete streamRuns[id]
@@ -687,7 +691,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
       }))
       let confirmed = false
       try {
-        if ((get().streamSegments[id] ?? []).some((segment) => segment.trim())) await get().refreshConversation(id)
+        if ((get().streamSegments[id] ?? []).some((segment) => segment.content.trim())) await get().refreshConversation(id)
         token = await tokenForSend(token)
         const run = await api.send(token, id, text, attachments)
         confirmed = true

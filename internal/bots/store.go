@@ -178,10 +178,10 @@ func (s Store) Cancel(user uint64, id, runID string) error {
 }
 
 func (s Store) cancelWithReply(user uint64, id, runID, reply string) error {
-	return s.cancelWithReplies(user, id, runID, []string{reply})
+	return s.cancelWithReplies(user, id, runID, []ReplySegment{{Content: reply}})
 }
 
-func (s Store) cancelWithReplies(user uint64, id, runID string, replies []string) error {
+func (s Store) cancelWithReplies(user uint64, id, runID string, replies []ReplySegment) error {
 	if _, err := s.Bot(user, id); err != nil {
 		return err
 	}
@@ -198,15 +198,15 @@ func (s Store) cancelWithReplies(user uint64, id, runID string, replies []string
 }
 
 func saveAssistantReply(tx *gorm.DB, run models.BotRun, content string) error {
-	return saveAssistantReplies(tx, run, []string{content})
+	return saveAssistantReplies(tx, run, []ReplySegment{{Content: content}})
 }
 
-func saveAssistantReplies(tx *gorm.DB, run models.BotRun, contents []string) error {
-	for _, content := range contents {
-		if strings.TrimSpace(content) == "" {
+func saveAssistantReplies(tx *gorm.DB, run models.BotRun, contents []ReplySegment) error {
+	for _, segment := range contents {
+		if strings.TrimSpace(segment.Content) == "" {
 			continue
 		}
-		if err := tx.Create(&models.BotMessage{UserID: run.UserID, BotID: run.BotID, RunID: run.ID, Role: "assistant", Content: content}).Error; err != nil {
+		if err := tx.Create(&models.BotMessage{UserID: run.UserID, BotID: run.BotID, RunID: run.ID, Role: "assistant", Content: segment.Content, CreatedAt: segment.CreatedAt}).Error; err != nil {
 			return err
 		}
 	}

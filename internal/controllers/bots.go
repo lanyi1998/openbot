@@ -210,7 +210,7 @@ func (ct *Ctx) BotRunStream(c *gin.Context) {
 		write(map[string]any{"done": true, "status": run.Status})
 		return
 	}
-	sent := []string{}
+	sent := []bots.ReplySegment{}
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -218,12 +218,15 @@ func (ct *Ctx) BotRunStream(c *gin.Context) {
 		for index, segment := range segments {
 			previous := ""
 			if index < len(sent) {
-				previous = sent[index]
+				previous = sent[index].Content
 			}
-			if len(segment) <= len(previous) {
+			if len(segment.Content) <= len(previous) {
 				continue
 			}
-			event := map[string]any{"delta": segment[len(previous):], "segment": index}
+			event := map[string]any{"delta": segment.Content[len(previous):], "segment": index}
+			if !segment.CreatedAt.IsZero() {
+				event["createdAt"] = segment.CreatedAt.UnixMilli()
+			}
 			if index >= len(sent) {
 				event["reset"] = true
 			}
