@@ -201,13 +201,9 @@ button:focus-visible {
 }
 .message-live-status { display: flex; align-items: center; gap: 4px; margin-top: 5px; color: #6b6b6b; font-size: 11px; line-height: 16px; }
 .message-tools {
-  position: absolute;
-  top: 100%;
   margin-top: 1px;
-  height: 20px;
+  min-height: 20px;
 }
-.chat-start .message-tools { left: 0; }
-.chat-end .message-tools { right: 54px; }
 .message-edit-bubble { min-width: min(520px, 70vw); }
 .message-edit-input {
   display: block;
@@ -293,7 +289,6 @@ button:focus-visible {
   .chat-header-bar { height: 65px; grid-template-columns: auto minmax(0, 1fr) auto; }
   .conversation-inner { padding-top: 82px; padding-bottom: 24px; }
   .message-row.chat-end { padding-right: 40px; }
-  .chat-end .message-tools { right: 42px; }
   .message-row .chat-bubble { max-width: 88%; }
   .chat-header-bar .header-action { min-width: 36px; padding: 0 8px; }
   .bot-title-pill { justify-self: center; max-width: 100%; }
