@@ -22,12 +22,52 @@ interface FileManagerProps {
 }
 
 const maxUploadSize = 64 * 1024 * 1024
+const maxPreviewRows = 200
+const maxPreviewColumns = 50
 
-function previewKind(name: string): 'image' | 'markdown' | null {
+function previewKind(name: string): 'image' | 'markdown' | 'csv' | null {
   const lower = name.toLowerCase()
   if (/\.(png|jpe?g|gif|webp|bmp|svg)$/.test(lower)) return 'image'
   if (/\.(md|markdown)$/.test(lower)) return 'markdown'
+  if (/\.(csv|tsv)$/.test(lower)) return 'csv'
   return null
+}
+
+// 解析 CSV/TSV 的预览样本，遇到行数或列数上限即停止，避免大文件卡顿。
+function parseDelimited(text: string, delimiter: string) {
+  const rows: string[][] = []
+  let row: string[] = []
+  let cell = ''
+  let quoted = false
+  for (let i = 0; i < text.length && rows.length < maxPreviewRows; i++) {
+    const char = text[i]
+    if (quoted) {
+      if (char !== '"') cell += char
+      else if (text[i + 1] === '"') { cell += '"'; i++ }
+      else quoted = false
+      continue
+    }
+    if (char === '"') { quoted = true; continue }
+    if (char === delimiter) {
+      if (row.length < maxPreviewColumns) row.push(cell)
+      cell = ''
+      continue
+    }
+    if (char === '\n' || char === '\r') {
+      if (char === '\r' && text[i + 1] === '\n') i++
+      if (row.length < maxPreviewColumns) row.push(cell)
+      rows.push(row)
+      row = []
+      cell = ''
+      continue
+    }
+    cell += char
+  }
+  if (cell !== '' || row.length) {
+    if (row.length < maxPreviewColumns) row.push(cell)
+    rows.push(row)
+  }
+  return rows
 }
 
 export default function FileManager({ roots, load: loadFiles, upload: uploadFiles, download: downloadFile, remove: removeFile, emptyLabel }: FileManagerProps) {
@@ -40,7 +80,7 @@ export default function FileManager({ roots, load: loadFiles, upload: uploadFile
   const [downloading, setDownloading] = useState('')
   const [deleting, setDeleting] = useState('')
   const [error, setError] = useState('')
-  const [preview, setPreview] = useState<{ entry: BotFileEntry; kind: 'image' | 'markdown'; url?: string; text?: string; loading: boolean; error: string } | null>(null)
+  const [preview, setPreview] = useState<{ entry: BotFileEntry; kind: 'image' | 'markdown' | 'csv'; url?: string; text?: string; rows?: string[][]; loading: boolean; error: string } | null>(null)
   const previewUrlRef = useRef('')
   const fileInputRef = useRef<HTMLInputElement>(null)
   const folderInputRef = useRef<HTMLInputElement>(null)
@@ -105,6 +145,10 @@ export default function FileManager({ roots, load: loadFiles, upload: uploadFile
         const url = URL.createObjectURL(blob)
         previewUrlRef.current = url
         setPreview((current) => current && current.entry.path === entry.path ? { ...current, url, loading: false } : current)
+      } else if (kind === 'csv') {
+        const text = (await blob.text()).replace(/^\uFEFF/, '')
+        const rows = parseDelimited(text, entry.name.toLowerCase().endsWith('.tsv') ? '\t' : ',')
+        setPreview((current) => current && current.entry.path === entry.path ? { ...current, rows, loading: false } : current)
       } else {
         const text = await blob.text()
         setPreview((current) => current && current.entry.path === entry.path ? { ...current, text, loading: false } : current)
@@ -246,7 +290,22 @@ export default function FileManager({ roots, load: loadFiles, upload: uploadFile
               : preview.error ? <div className="py-10 text-center text-sm text-error">{preview.error}</div>
                 : preview.kind === 'image' && preview.url ? <div className="flex min-h-full items-center justify-center"><img src={preview.url} alt={preview.entry.name} className="max-h-[70vh] max-w-full rounded-lg object-contain" /></div>
                   : preview.kind === 'markdown' && preview.text !== undefined ? <div className="mx-auto max-w-2xl rounded-xl border border-base-200 bg-white px-5 py-4"><MarkdownContent content={preview.text} /></div>
-                    : null}
+                    : preview.kind === 'csv' && preview.rows ? (preview.rows.length === 0 ? <div className="py-10 text-center text-sm text-base-content/50">{t('文件为空')}</div> : <div>
+                      <div className="overflow-auto rounded-xl border border-base-200 bg-white">
+                        <table className="min-w-full border-collapse text-left text-xs">
+                          <thead>
+                            <tr>{preview.rows[0]?.map((cell, index) => <th key={index} scope="col" className="sticky top-0 whitespace-nowrap border-b border-base-200 bg-white px-2.5 py-1.5 font-medium text-base-content/70">{cell || `#${index + 1}`}</th>)}</tr>
+                          </thead>
+                          <tbody>
+                            {preview.rows.slice(1).map((row, index) => <tr key={index} className="border-b border-base-200/60 last:border-0">
+                              {row.map((cell, column) => <td key={column} className="max-w-[240px] truncate border-r border-base-200/60 px-2.5 py-1.5 last:border-0" title={cell}>{cell}</td>)}
+                            </tr>)}
+                          </tbody>
+                        </table>
+                      </div>
+                      <p className="mt-2 text-right text-[11px] text-base-content/45">{t('仅预览前 {0} 行、{1} 列', maxPreviewRows, maxPreviewColumns)}</p>
+                    </div>)
+                      : null}
           </div>
         </div>
       </div>}

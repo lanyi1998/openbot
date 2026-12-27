@@ -257,6 +257,8 @@ export default {
     "复制消息": "Copy message",
     "复制链接": "Copy link",
     "失败": "Failed",
+    "文件为空": "File is empty",
+    "仅预览前 {0} 行、{1} 列": "Previewing the first {0} rows and {1} columns only",
     "成功": "Success",
     "调用次数": "Calls",
     "失败阶段 / 原因": "Failure stage / reason",
