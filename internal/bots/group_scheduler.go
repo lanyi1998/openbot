@@ -28,7 +28,7 @@ Create: curl -fsS -H 'If-None-Match: *' -T result.csv http://127.0.0.1:8787/resu
 When replacing a file send If-Match with the quoted ETag from the download. On 412, read the latest version and merge changes.
 `
 
-const groupExecutionPrompt = "\nExecution limits: each group task runs as one long-lived task with a hard 7-day time limit covering all tool calls. Keep progress and shared files in /workspace/shared. bash commands time out after 120 seconds by default, and you may set timeout_seconds up to 604800 (7 days) for long commands. Do not send routine progress-only messages; reply only with the final result, a blocker, or a direct answer to a new message."
+const groupExecutionPrompt = "\nExecution limits: each group task runs as one long-lived task with a hard 7-day time limit covering all tool calls. Keep progress and shared files in /workspace/shared. bash commands time out after 120 seconds by default, and you may set timeout_seconds up to 604800 (7 days) for long commands. Before any tool call, your very first action must be a brief reply acknowledging what you are about to do. After that, do not send routine progress-only messages; reply again only with the final result, a blocker, or a direct answer to a new message."
 
 type groupTurnContext struct {
 	exec   *groupExecution

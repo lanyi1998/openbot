@@ -154,7 +154,7 @@ func modelToolsEnabled(model ModelClient) bool {
 	return true
 }
 
-const toolPriorityPrompt = "\nTool priority: when a connected MCP service provides a tool that can complete the task, call that MCP tool first. If no MCP tool covers it, read and follow the matching Skill instructions. Only when neither applies should you solve it yourself with bash or other tools."
+const toolPriorityPrompt = "\nTool priority: after the brief acknowledgement reply, when a connected MCP service provides a tool that can complete the task, call that MCP tool first. If no MCP tool covers it, read and follow the matching Skill instructions. Only when neither applies should you solve it yourself with bash or other tools."
 
 func (s Store) contextWithAttachments(ctx context.Context, model ModelClient, bot models.Bot, run models.BotRun, skills []string, attachmentText string) ([]llm.Message, llm.Usage, error) {
 	var usage llm.Usage
@@ -202,7 +202,7 @@ func (s Store) contextWithAttachments(ctx context.Context, model ModelClient, bo
 		return nil, usage, err
 	}
 	system := "You are " + bot.Name + ".\n" + clip(bot.Description, max(0, systemLimit/4))
-	system += "\nExecution limits: each user message runs as one long-lived task with a hard 7-day time limit covering all tool calls. Plan the work accordingly and keep progress saved in the workspace. bash commands time out after 120 seconds by default, and you may set timeout_seconds up to 604800 (7 days) for long commands. If the task cannot finish in time, save progress, tell the user what remains, and suggest continuing in a follow-up message. The user may send additional messages while you are working; when that happens, briefly answer them (for example progress questions), then continue the original task until it is complete. Do not send routine progress-only messages; reply only with the final result, a blocker, or a direct answer to a new message."
+	system += "\nExecution limits: each user message runs as one long-lived task with a hard 7-day time limit covering all tool calls. Plan the work accordingly and keep progress saved in the workspace. bash commands time out after 120 seconds by default, and you may set timeout_seconds up to 604800 (7 days) for long commands. If the task cannot finish in time, save progress, tell the user what remains, and suggest continuing in a follow-up message. Before any tool call, your very first action must be a brief reply to the user acknowledging what you are about to do, so the message leaves the awaiting-reply state; only after that reply may you start calling tools. The user may send additional messages while you are working; when that happens, briefly answer them (for example progress questions), then continue the original task until it is complete. After the initial acknowledgement, do not send routine progress-only messages; reply again only with the final result, a blocker, or a direct answer to a new message."
 	system += dependencyPrompt
 	if toolsEnabled {
 		system += toolPriorityPrompt
