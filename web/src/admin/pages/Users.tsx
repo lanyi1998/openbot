@@ -5,15 +5,7 @@ import { Eye, Pencil, Trash2, UserPlus, Users as UsersIcon, X } from 'lucide-rea
 import { adminApi } from '../api'
 import { useAdminStore } from '../store'
 import type { AdminUserRow } from '../types'
-import { Alert, CardHeader, EmptyState, LoadingState, MessageDialog, PageHeader, Pagination, Panel, StatusPill, useAdminLoad } from '../ui'
-
-function formatTokens(value: number) {
-  if (!value) return '0'
-  if (value >= 1e9) return `${(value / 1e9).toFixed(2)}B`
-  if (value >= 1e6) return `${(value / 1e6).toFixed(2)}M`
-  if (value >= 1e3) return `${(value / 1e3).toFixed(1)}K`
-  return String(value)
-}
+import { Alert, CardHeader, EmptyState, LoadingState, MessageDialog, PageHeader, Pagination, Panel, StatusPill, formatTokens, useAdminLoad } from '../ui'
 
 function UserDialog({ token, user, onClose, onSaved }: { token: string; user?: AdminUserRow; onClose: () => void; onSaved: (message: string) => void }) {
   const editing = !!user

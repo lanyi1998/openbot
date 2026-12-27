@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, Bot as BotIcon } from 'lucide-react'
 import { adminApi } from '../api'
 import { useAdminStore } from '../store'
-import { Alert, CardHeader, EmptyState, LoadingState, PageHeader, Panel, StatusPill, UserAvatar, formatCount, formatDateTime, useAdminLoad } from '../ui'
+import { Alert, CardHeader, EmptyState, LoadingState, PageHeader, Panel, StatusPill, UserAvatar, formatCount, formatDateTime, formatTokens, useAdminLoad } from '../ui'
 
 function botState(bot: { deleting: boolean; deleted?: boolean; running: number; queued: number }) {
   if (bot.deleted) return <span className="rounded-full bg-base-200 px-2.5 py-1 text-xs font-medium text-base-content/55">{t("已删除")}</span>
@@ -55,8 +55,8 @@ export default function UserDetail() {
               </div>
               <div className="flex flex-wrap gap-2">
                 <span className="rounded-lg border border-base-300/70 bg-base-200/30 px-3 py-1.5 text-xs font-medium text-base-content/60">{user.botCount} {t("个 Bot")}</span>
-                <span className="rounded-lg border border-base-300/70 bg-base-200/30 px-3 py-1.5 text-xs font-medium text-base-content/60">{t("输入")} {formatCount(user.inputTokens)} Token</span>
-                <span className="rounded-lg border border-base-300/70 bg-base-200/30 px-3 py-1.5 text-xs font-medium text-base-content/60">{t("输出")} {formatCount(user.outputTokens)} Token</span>
+                <span className="rounded-lg border border-base-300/70 bg-base-200/30 px-3 py-1.5 text-xs font-medium text-base-content/60" title={t("{0} Token", formatCount(user.inputTokens))}>{t("输入")} {formatTokens(user.inputTokens)} Token</span>
+                <span className="rounded-lg border border-base-300/70 bg-base-200/30 px-3 py-1.5 text-xs font-medium text-base-content/60" title={t("{0} Token", formatCount(user.outputTokens))}>{t("输出")} {formatTokens(user.outputTokens)} Token</span>
               </div>
             </div>
             <div className="mt-6 grid gap-5 border-t border-base-300/70 pt-5 sm:grid-cols-2 lg:grid-cols-4">
@@ -103,11 +103,11 @@ export default function UserDetail() {
                         <td className="whitespace-nowrap px-4 py-4 text-right tabular-nums">
                           <div className="flex items-baseline justify-end gap-2">
                             <span className="text-[11px] text-base-content/40">{t("入")}</span>
-                            <span className="font-medium">{formatCount(bot.inputTokens)}</span>
+                            <span className="font-medium" title={formatCount(bot.inputTokens)}>{formatTokens(bot.inputTokens)}</span>
                           </div>
                           <div className="mt-1 flex items-baseline justify-end gap-2">
                             <span className="text-[11px] text-base-content/40">{t("出")}</span>
-                            <span className="text-base-content/60">{formatCount(bot.outputTokens)}</span>
+                            <span className="text-base-content/60" title={formatCount(bot.outputTokens)}>{formatTokens(bot.outputTokens)}</span>
                           </div>
                         </td>
                       </tr>

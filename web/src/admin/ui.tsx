@@ -148,6 +148,14 @@ export function formatCount(value: number | null | undefined) {
   return value == null ? '—' : value.toLocaleString(intlLocale())
 }
 
+export function formatTokens(value: number | null | undefined) {
+  if (!value) return '0'
+  if (value >= 1e9) return `${(value / 1e9).toFixed(2)}B`
+  if (value >= 1e6) return `${(value / 1e6).toFixed(2)}M`
+  if (value >= 1e3) return `${(value / 1e3).toFixed(1)}K`
+  return String(value)
+}
+
 export function formatDateTime(value?: string) {
   if (!value) return '—'
   const date = new Date(value)
