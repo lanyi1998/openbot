@@ -6,8 +6,10 @@ import App from './App'
 import LLMsPage from './components/LLMsPage'
 import SharesPage from './components/SharesPage'
 import ShareViewer from './components/ShareViewer'
+import { lockZoom } from './lib/zoom'
 import './styles.css'
 
+lockZoom()
 document.title = t('OpenBot · AI 工作空间')
 
 const shareToken = new URLSearchParams(window.location.search).get('share')
