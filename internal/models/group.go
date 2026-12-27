@@ -79,6 +79,7 @@ type GroupRoutine struct {
 }
 
 type GroupRun struct {
+	RestartCount     int        `gorm:"not null;default:0" json:"-"`
 	ID               string     `gorm:"primaryKey;size:36" json:"id"`
 	UserID           uint64     `gorm:"not null;index" json:"-"`
 	GroupID          string     `gorm:"size:36;not null;index" json:"groupId"`

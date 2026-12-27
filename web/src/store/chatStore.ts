@@ -110,6 +110,20 @@ export const useChatStore = create<ChatState>()((set, get) => {
     return get().session?.token === token || previousTokens.has(token)
   }
 
+  // Only retry reads. The server may have accepted a send before the connection closed.
+  async function retryRefresh<T>(token: string, read: () => Promise<T>) {
+    const delays = [1000, 2000, 4000]
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await read()
+      } catch (error) {
+        if (!(error instanceof ApiError) || (error.status !== 0 && error.status < 500) || attempt >= delays.length) throw error
+        await new Promise((resolve) => window.setTimeout(resolve, delays[attempt]))
+        if (!current(token)) throw error
+      }
+    }
+  }
+
   function handleError(error: unknown, token: string) {
     if (get().session?.token === token && error instanceof ApiError && error.status === 401) get().logout()
   }
@@ -382,11 +396,11 @@ export const useChatStore = create<ChatState>()((set, get) => {
       const started = revision
       try {
         const existingProfile = get().profile
-        const [bots, groups, profile] = await Promise.all([
+        const [bots, groups, profile] = await retryRefresh(token, () => Promise.all([
           api.listBots(token),
           api.groups(token),
           existingProfile ? Promise.resolve(existingProfile) : api.profile(token),
-        ])
+        ]))
         if (!current(token) || started !== revision) return
         set((state) => {
           const activeBotId = bots.some(({ id }) => id === state.activeBotId) ? state.activeBotId : bots[0]?.id ?? ''
@@ -416,7 +430,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
       const requestID = (conversationRequests.get(id) ?? 0) + 1
       conversationRequests.set(id, requestID)
       try {
-        const [latest, runs] = await Promise.all([api.messages(token, id), api.runs(token, id)])
+        const [latest, runs] = await retryRefresh(token, () => Promise.all([api.messages(token, id), api.runs(token, id)]))
         if (!current(token) || started !== revision || conversationRequests.get(id) !== requestID || !get().bots.some((bot) => bot.id === id)) return
         const pending = runs.find((run) => run.status === 'running') ?? runs.filter((run) => run.status === 'queued').at(-1)
         set((state) => {
@@ -505,7 +519,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
       const requestID = (groupConversationRequests.get(id) ?? 0) + 1
       groupConversationRequests.set(id, requestID)
       try {
-        const [latest, runs] = await Promise.all([api.groupMessages(token, id), api.groupRuns(token, id)])
+        const [latest, runs] = await retryRefresh(token, () => Promise.all([api.groupMessages(token, id), api.groupRuns(token, id)]))
         if (!current(token) || started !== revision || groupConversationRequests.get(id) !== requestID || !get().groups.some((group) => group.id === id)) return
         const pending = runs.find((run) => run.status === 'running') ?? runs.filter((run) => run.status === 'queued').at(-1)
         set((state) => {

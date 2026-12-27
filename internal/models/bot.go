@@ -31,6 +31,7 @@ type BotMessage struct {
 }
 
 type BotRun struct {
+	RestartCount  int        `gorm:"not null;default:0" json:"-"`
 	ID            string     `gorm:"primaryKey;size:36" json:"id"`
 	UserID        uint64     `gorm:"not null;index:idx_bot_run_scope,priority:1" json:"-"`
 	BotID         string     `gorm:"size:36;not null;index:idx_bot_run_scope,priority:2" json:"botId"`

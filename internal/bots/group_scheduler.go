@@ -415,6 +415,20 @@ func (s *Scheduler) executeGroupRun(ctx context.Context, run models.GroupRun) {
 		}
 	}
 	exec, err := s.loadGroupExecution(run)
+	// Only skip completed top-level replies. Nested requests may legitimately call the same member again.
+	runMember := func(bot models.Bot, kind string, depth int) error {
+		if run.RestartCount > 0 {
+			var completed int64
+			if err := s.Store.DB.Model(&models.GroupTurn{}).Where("run_id = ? AND bot_id = ? AND status = ? AND reply_message_id <> 0", run.ID, bot.ID, Completed).Count(&completed).Error; err != nil {
+				return err
+			}
+			if completed > 0 {
+				return nil
+			}
+		}
+		_, _, err := exec.runTurn(ctx, bot, kind, depth, models.GroupVisibilityGroup, "", nil)
+		return err
+	}
 	if err != nil {
 		fail("Group loading", err)
 	} else if trigger, err := s.groupTriggerMessage(run); err != nil {
@@ -427,7 +441,7 @@ func (s *Scheduler) executeGroupRun(ctx context.Context, run models.GroupRun) {
 			kind = models.GroupTurnCoordinator
 			depth = 0
 		}
-		if _, _, err := exec.runTurn(ctx, recipient, kind, depth, models.GroupVisibilityGroup, "", nil); err != nil {
+		if err := runMember(recipient, kind, depth); err != nil {
 			fail("Group coordinator run", err)
 		}
 	} else if mentioned := exec.mentionedBots(trigger.Content); len(mentioned) > 0 {
@@ -439,17 +453,20 @@ func (s *Scheduler) executeGroupRun(ctx context.Context, run models.GroupRun) {
 			if bot.ID == exec.coordinatorID() {
 				kind = models.GroupTurnCoordinator
 			}
-			if _, _, err := exec.runTurn(ctx, bot, kind, 1, models.GroupVisibilityGroup, "", nil); err != nil {
+			if err := runMember(bot, kind, 1); err != nil {
 				fail("Group member run", err)
 				break
 			}
 		}
 	} else if coordinator, ok := exec.coordinator(); ok {
-		if _, _, err := exec.runTurn(ctx, coordinator, models.GroupTurnCoordinator, 0, models.GroupVisibilityGroup, "", nil); err != nil {
+		if err := runMember(coordinator, models.GroupTurnCoordinator, 0); err != nil {
 			fail("Group coordinator run", err)
 		}
 	} else {
 		fail("Group validation", stageError("Group validation", "Group has no available coordinator", nil))
+	}
+	if s.stopping.Load() && ctx.Err() != nil {
+		return
 	}
 	if ctx.Err() != nil {
 		if errors.Is(ctx.Err(), context.Canceled) {

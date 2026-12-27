@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"project/internal/attachments"
@@ -72,6 +73,7 @@ type Scheduler struct {
 	recoveryRequired bool
 	recoveryComplete bool
 	schedulerIssue   string
+	stopping         atomic.Bool
 	wg               sync.WaitGroup
 	cancel           context.CancelFunc
 	done             chan struct{}
@@ -92,6 +94,7 @@ func (s *Scheduler) Start() {
 
 func (s *Scheduler) Close() {
 	if s.cancel != nil {
+		s.stopping.Store(true)
 		s.cancel()
 		<-s.done
 	}
@@ -121,21 +124,7 @@ func (s *Scheduler) loop(ctx context.Context) {
 			err := s.Runtime.Recover(recovery)
 			cancel()
 			if err == nil {
-				err = s.Store.DB.Transaction(func(tx *gorm.DB) error {
-					runningIDs := tx.Model(&models.BotRun{}).Select("id").Where("status = ?", Running)
-					for _, model := range []any{&models.BotToolEvent{}, &models.BotToolUsage{}} {
-						if err := tx.Model(model).Where("status = ? AND run_id IN (?)", Running, runningIDs).Update("status", "interrupted").Error; err != nil {
-							return err
-						}
-					}
-					if err := tx.Model(&models.BotRun{}).Where("status = ?", Running).Updates(map[string]any{"status": Failed, "error": "Execution interrupted by server restart", "failure_stage": "Server recovery", "failure_detail": "The control process restarted while this run was active", "finished_at": time.Now()}).Error; err != nil {
-						return err
-					}
-					if err := tx.Model(&models.GroupTurn{}).Where("status = ?", Running).Updates(map[string]any{"status": Failed, "error": "Execution interrupted by server restart", "failure_stage": "Server recovery", "failure_detail": "The control process restarted while this turn was active", "finished_at": time.Now()}).Error; err != nil {
-						return err
-					}
-					return tx.Model(&models.GroupRun{}).Where("status = ?", Running).Updates(map[string]any{"status": Failed, "error": "Execution interrupted by server restart", "failure_stage": "Server recovery", "failure_detail": "The control process restarted while this run was active", "finished_at": time.Now()}).Error
-				})
+				err = s.Store.DB.Transaction(recoverRuns)
 			}
 			recovered = err == nil
 			s.mu.Lock()
@@ -462,6 +451,10 @@ func (s *Scheduler) fail(run models.BotRun, message, stage string, cause error) 
 }
 
 func (s *Scheduler) failWithUsage(run models.BotRun, message, stage string, cause error, usage llm.Usage) {
+	// Keep the durable run pending when shutdown cancels the runtime or its callback.
+	if run.Status == Running && s.stopping.Load() {
+		return
+	}
 	failure := describeFailure(stage, cause)
 	if cause == nil {
 		failure.Detail = message
