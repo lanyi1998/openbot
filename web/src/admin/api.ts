@@ -121,4 +121,6 @@ export interface GatewayAPI {
   endpoint: string
   key?: string
   enabled?: boolean
+  successCount?: number
+  failureCount?: number
 }

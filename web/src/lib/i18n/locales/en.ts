@@ -257,6 +257,8 @@ export default {
     "复制消息": "Copy message",
     "复制链接": "Copy link",
     "失败": "Failed",
+    "成功": "Success",
+    "调用次数": "Calls",
     "失败阶段 / 原因": "Failure stage / reason",
     "字母、数字、_ . -": "letters, numbers, _ . -",
     "密码": "Password",

@@ -120,11 +120,12 @@ export default function APIGateway() {
           <EmptyState icon={<Globe size={28} />}>{t('添加 API 后，可在对应地址旁生成 Skill。')}</EmptyState>
         ) : (
           <div className="overflow-x-auto border-t border-base-300/70">
-            <table className="w-full min-w-[680px] table-fixed text-sm">
+            <table className="w-full min-w-[820px] table-fixed text-sm">
               <thead>
                 <tr className="whitespace-nowrap border-y border-base-300/70 bg-base-200/30 text-left text-[11px] font-medium uppercase tracking-wider text-base-content/45">
-                  <th scope="col" className="w-[31%] py-3 pl-6 pr-4">{t('API 名称')}</th>
+                  <th scope="col" className="w-[26%] py-3 pl-6 pr-4">{t('API 名称')}</th>
                   <th scope="col" className="px-4 py-3">{t('网关地址')}</th>
+                  <th scope="col" className="w-40 px-4 py-3">{t('调用次数')}</th>
                   <th scope="col" className="w-24 px-4 py-3">{t('状态')}</th>
                   <th scope="col" className="w-40 py-3 pl-4 pr-6 text-right">{t('操作')}</th>
                 </tr>
@@ -149,6 +150,12 @@ export default function APIGateway() {
                           <button type="button" className="btn btn-circle btn-ghost btn-sm h-8 w-8 shrink-0 text-base-content/45 hover:text-base-content" title={t('复制网关地址')} aria-label={t('复制网关地址')} onClick={() => void copyAddress(address)}>
                             <Copy size={14} />
                           </button>
+                        </div>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-4 text-xs tabular-nums">
+                        <div>
+                          <span className="text-success">{t('成功')} {row.successCount ?? 0}</span>
+                          <span className={`ml-3 ${row.failureCount ? 'text-error' : 'text-base-content/45'}`}>{t('失败')} {row.failureCount ?? 0}</span>
                         </div>
                       </td>
                       <td className="whitespace-nowrap px-4 py-4">

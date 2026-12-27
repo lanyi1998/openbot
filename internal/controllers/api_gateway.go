@@ -19,6 +19,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 const gatewayMarker = "{KEY}"
@@ -91,6 +92,7 @@ func (ct *Ctx) AdminAPISave(c *gin.Context) {
 			return
 		}
 		row.Secret = old.Secret
+		row.SuccessCount, row.FailureCount = old.SuccessCount, old.FailureCount
 		enabled := gatewayEnabled(old)
 		if row.Enabled != nil {
 			enabled = *row.Enabled
@@ -228,10 +230,12 @@ func (ct *Ctx) BotAPI(c *gin.Context) {
 	req.Header = headers
 	resp, err := gatewayClient.Do(req)
 	if err != nil {
+		recordGatewayCall(row.ID, false)
 		c.Status(502)
 		return
 	}
 	defer resp.Body.Close()
+	recordGatewayCall(row.ID, resp.StatusCode == http.StatusOK)
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil || len(data) > limit || resp.StatusCode >= 300 && resp.StatusCode < 400 {
 		c.Status(502)
@@ -241,6 +245,15 @@ func (ct *Ctx) BotAPI(c *gin.Context) {
 	c.Header("Content-Disposition", "attachment")
 	c.Header("X-Content-Type-Options", "nosniff")
 	c.Data(resp.StatusCode, resp.Header.Get("Content-Type"), bytes.ReplaceAll(data, []byte(key), []byte(gatewayMarker)))
+}
+
+// recordGatewayCall counts forwarded calls; only an upstream 200 counts as success.
+func recordGatewayCall(id string, success bool) {
+	column := "failure_count"
+	if success {
+		column = "success_count"
+	}
+	database.GetDB().Model(&models.GatewayAPI{}).Where("id = ?", id).UpdateColumn(column, gorm.Expr(column+" + 1"))
 }
 
 func replaceParams(params url.Values, key string) bool {
