@@ -82,6 +82,8 @@ export interface AdminMCPServer {
   allowedTools: string
   hasToken: boolean
   enabled: boolean
+  successCount: number
+  failureCount: number
   createdAt: string
 }
 

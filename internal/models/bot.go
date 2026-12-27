@@ -96,6 +96,8 @@ type MCPServer struct {
 	HasToken     bool      `gorm:"-" json:"hasToken"`
 	AllowedTools string    `json:"allowedTools"`
 	Enabled      bool      `gorm:"index" json:"enabled"`
+	SuccessCount int64     `gorm:"not null;default:0" json:"successCount"`
+	FailureCount int64     `gorm:"not null;default:0" json:"failureCount"`
 	CreatedAt    time.Time `json:"createdAt"`
 }
 

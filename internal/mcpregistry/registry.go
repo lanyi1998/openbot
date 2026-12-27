@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"sort"
 	"strings"
@@ -79,11 +80,15 @@ func (r Registry) Delete(id string) error {
 }
 
 func (r Registry) Connect(ctx context.Context, server models.MCPServer) (*mcp.ClientSession, error) {
+	return r.connect(ctx, server, nil)
+}
+
+func (r Registry) connect(ctx context.Context, server models.MCPServer, onStatus func(int)) (*mcp.ClientSession, error) {
 	token, err := credentials.Decrypt(r.MasterKey, "openbot-mcp-v1:"+server.ID, server.Secret)
 	if err != nil {
 		return nil, err
 	}
-	return mcpclient.Connect(ctx, server.Endpoint, token, 20*time.Second, false)
+	return mcpclient.ConnectObserved(ctx, server.Endpoint, token, 20*time.Second, false, onStatus)
 }
 
 func validateEndpoint(endpoint string) error {
@@ -155,6 +160,7 @@ type Tool struct {
 	server      models.MCPServer
 	original    string
 	session     *mcp.ClientSession
+	lastStatus  *int
 }
 
 type Tools struct {
@@ -166,6 +172,15 @@ func (t *Tools) Close() {
 	for _, session := range t.sessions {
 		_ = session.Close()
 	}
+}
+
+// recordCall counts forwarded tool calls; only an upstream HTTP 200 counts as success.
+func (r Registry) recordCall(id string, success bool) {
+	column := "failure_count"
+	if success {
+		column = "success_count"
+	}
+	_ = r.DB.Model(&models.MCPServer{}).Where("id = ?", id).UpdateColumn(column, gorm.Expr(column+" + 1")).Error
 }
 
 func allowedTool(names, name string) bool {
@@ -191,7 +206,8 @@ func (r Registry) Discover(ctx context.Context) (Tools, error) {
 			tools.Close()
 			return Tools{}, ctx.Err()
 		}
-		session, err := r.Connect(ctx, server)
+		lastStatus := new(int)
+		session, err := r.connect(ctx, server, func(status int) { *lastStatus = status })
 		if err != nil {
 			continue
 		}
@@ -205,7 +221,7 @@ func (r Registry) Discover(ctx context.Context) (Tools, error) {
 				continue
 			}
 			digest := sha256.Sum256([]byte(server.ID + ":" + tool.Name))
-			tools.Items = append(tools.Items, Tool{Name: fmt.Sprintf("mcp_%x", digest[:12]), Label: server.Name + ": " + tool.Name, Description: server.Name + ": " + tool.Name + " — " + tool.Description, Schema: tool.InputSchema, server: server, original: tool.Name, session: session})
+			tools.Items = append(tools.Items, Tool{Name: fmt.Sprintf("mcp_%x", digest[:12]), Label: server.Name + ": " + tool.Name, Description: server.Name + ": " + tool.Name + " — " + tool.Description, Schema: tool.InputSchema, server: server, original: tool.Name, session: session, lastStatus: lastStatus})
 			if len(tools.Items) >= 24 {
 				return tools, nil
 			}
@@ -234,8 +250,10 @@ func (t Tools) Call(ctx context.Context, r Registry, name, arguments string) (st
 		}
 		result, err := tool.session.CallTool(ctx, &mcp.CallToolParams{Name: tool.original, Arguments: args})
 		if err != nil {
+			r.recordCall(tool.server.ID, false)
 			return "", errors.New("MCP call failed")
 		}
+		r.recordCall(tool.server.ID, tool.lastStatus == nil || *tool.lastStatus == http.StatusOK)
 		if result.IsError {
 			return "", errors.New("MCP tool reported an error")
 		}

@@ -289,6 +289,7 @@ export default function MCPServices() {
                   <th scope="col" className="py-3 pl-6 pr-4">{t("名称")}</th>
                   <th scope="col" className="px-4 py-3">{t("Streamable HTTP 地址")}</th>
                   <th scope="col" className="px-4 py-3">{t("允许的工具名")}</th>
+                  <th scope="col" className="px-4 py-3">{t("调用次数")}</th>
                   <th scope="col" className="px-4 py-3">{t("状态")}</th>
                   <th scope="col" className="py-3 pl-4 pr-6 text-right">{t("操作")}</th>
                 </tr>
@@ -308,6 +309,10 @@ export default function MCPServices() {
                     </td>
                     <td className="px-4 py-4 text-base-content/60">
                       <div className="line-clamp-2 max-w-[220px] whitespace-normal break-words font-mono text-xs" title={server.allowedTools}>{(splitTools(server.allowedTools).join(', ')) || '—'}</div>
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-4 text-xs tabular-nums">
+                      <span className="text-success">{t('成功')} {server.successCount ?? 0}</span>
+                      <span className={`ml-3 ${server.failureCount ? 'text-error' : 'text-base-content/45'}`}>{t('失败')} {server.failureCount ?? 0}</span>
                     </td>
                     <td className="whitespace-nowrap px-4 py-4">
                       <Switch active={server.enabled} disabled={busyId !== null} label={server.enabled ? t('停用该服务') : t('启用该服务')} onToggle={() => void toggleEnabled(server)} />

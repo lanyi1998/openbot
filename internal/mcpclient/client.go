@@ -17,6 +17,7 @@ type authorizedTransport struct {
 	token     string
 	origin    *url.URL
 	transport http.RoundTripper
+	onStatus  func(int)
 }
 
 func (t authorizedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -27,10 +28,19 @@ func (t authorizedTransport) RoundTrip(req *http.Request) (*http.Response, error
 	if t.token != "" {
 		req.Header.Set("Authorization", "Bearer "+t.token)
 	}
-	return t.transport.RoundTrip(req)
+	resp, err := t.transport.RoundTrip(req)
+	if err == nil && t.onStatus != nil {
+		t.onStatus(resp.StatusCode)
+	}
+	return resp, err
 }
 
 func Connect(ctx context.Context, endpoint, token string, timeout time.Duration, direct bool) (*mcp.ClientSession, error) {
+	return ConnectObserved(ctx, endpoint, token, timeout, direct, nil)
+}
+
+// ConnectObserved also reports the HTTP status of every response received on the session.
+func ConnectObserved(ctx context.Context, endpoint, token string, timeout time.Duration, direct bool, onStatus func(int)) (*mcp.ClientSession, error) {
 	origin, err := url.Parse(endpoint)
 	if err != nil || origin.Host == "" || (origin.Scheme != "http" && origin.Scheme != "https") || origin.User != nil {
 		return nil, errors.New("invalid MCP endpoint")
@@ -44,7 +54,7 @@ func Connect(ctx context.Context, endpoint, token string, timeout time.Duration,
 		network.Proxy = nil
 		transport = network
 	}
-	httpClient := &http.Client{Transport: authorizedTransport{token: token, origin: origin, transport: transport}, Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	httpClient := &http.Client{Transport: authorizedTransport{token: token, origin: origin, transport: transport, onStatus: onStatus}, Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	client := mcp.NewClient(&mcp.Implementation{Name: "openbot", Version: "1.0.0"}, nil)
 	return client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: endpoint, HTTPClient: httpClient, MaxRetries: -1, DisableStandaloneSSE: true}, nil)
 }
