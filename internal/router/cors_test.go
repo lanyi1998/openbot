@@ -9,7 +9,7 @@ import (
 
 func TestPublicAPICORS(t *testing.T) {
 	const frontend = "https://frontend.example"
-	r := testRouter(t, frontend)
+	r := testRouter(t, frontend, "capacitor://localhost", "https://localhost")
 	request := func(method, path, origin, requestedMethod, requestedHeaders string) *httptest.ResponseRecorder {
 		t.Helper()
 		req := httptest.NewRequest(method, path, nil)
@@ -25,6 +25,13 @@ func TestPublicAPICORS(t *testing.T) {
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, req)
 		return w
+	}
+
+	for _, origin := range []string{"capacitor://localhost", "https://localhost"} {
+		login := request(http.MethodOptions, "/api/v1/login", origin, http.MethodPost, "content-type")
+		if login.Code != http.StatusNoContent || login.Header().Get("Access-Control-Allow-Origin") != origin {
+			t.Fatalf("mobile login preflight for %s: %d", origin, login.Code)
+		}
 	}
 
 	preflight := request(http.MethodOptions, "/api/v1/bots", frontend, http.MethodPost, "authorization, content-type")

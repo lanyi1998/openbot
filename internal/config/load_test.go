@@ -53,10 +53,10 @@ func TestLoadCORSAllowedOrigins(t *testing.T) {
 }
 
 func TestValidateCORSOrigins(t *testing.T) {
-	if err := validateCORSConfig(CORSConfig{AllowedOrigins: []string{"https://frontend.example", "http://localhost:5173"}}); err != nil {
+	if err := validateCORSConfig(CORSConfig{AllowedOrigins: []string{"https://frontend.example", "http://localhost:5173", "capacitor://localhost"}}); err != nil {
 		t.Fatal(err)
 	}
-	for _, invalid := range []string{"*", "null", "frontend.example", "https://*.example", "https://frontend.example/", "https://frontend.example/path", "https://frontend.example?query=1", "https://user@frontend.example"} {
+	for _, invalid := range []string{"*", "null", "capacitor://other", "frontend.example", "https://*.example", "https://frontend.example/", "https://frontend.example/path", "https://frontend.example?query=1", "https://user@frontend.example"} {
 		if err := validateCORSConfig(CORSConfig{AllowedOrigins: []string{invalid}}); err == nil {
 			t.Fatalf("accepted invalid CORS origin %q", invalid)
 		}

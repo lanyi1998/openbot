@@ -74,10 +74,13 @@ func validateConfig(cfg *Config) error {
 
 func validateCORSConfig(cfg CORSConfig) error {
 	for _, origin := range cfg.AllowedOrigins {
+		if origin == "capacitor://localhost" {
+			continue
+		}
 		parsed, err := url.Parse(origin)
 		if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Hostname() == "" ||
 			parsed.User != nil || origin != parsed.Scheme+"://"+parsed.Host || strings.Contains(origin, "*") {
-			return fmt.Errorf("invalid config: cors.allowed_origins requires explicit HTTP or HTTPS origins without paths: %q", origin)
+			return fmt.Errorf("invalid config: cors.allowed_origins requires explicit HTTP or HTTPS origins without paths or capacitor://localhost: %q", origin)
 		}
 	}
 	return nil
