@@ -298,6 +298,8 @@ button:focus-visible {
   .chat-header-bar .header-action { min-width: 36px; padding: 0 8px; }
   .bot-title-pill { max-width: 52vw; }
   .composer-control { width: 32px; height: 32px; }
+  /* 避免 iOS Safari 聚焦小字号输入框时自动放大聊天页。 */
+  .composer-input, .message-edit-input, .sidebar-search input { font-size: 16px; }
   .composer-input { min-height: 32px; padding-block: 5px; }
 }
 
