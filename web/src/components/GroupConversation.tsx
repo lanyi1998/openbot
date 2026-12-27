@@ -1,3 +1,4 @@
+import { groupTimeline } from '../lib/groupTimeline'
 import { listSeparator, t } from '../lib/i18n'
 import { Lock } from 'lucide-react'
 import { useLayoutEffect, useMemo, useRef } from 'react'
@@ -61,19 +62,31 @@ export default function GroupConversation({ group, bots, messages, liveTurns, ge
   }
 
   const mentionNames = useMemo(() => group.members.map((member) => member.name), [group.members])
-  const persistedMessageIds = useMemo(() => new Set(messages.map((message) => message.id)), [messages])
-  const visibleLiveTurns = liveTurns.filter((turn) => !turn.messageId || !persistedMessageIds.has(String(turn.messageId)))
-  const entries = messages.map((message, index) => {
-    const previous = messages[index - 1]
-    const dateBreak = !previous || message.createdAt - previous.createdAt > 30 * 60_000 || formatDate(previous.createdAt) !== formatDate(message.createdAt)
-    return { message, dateBreak }
-  })
+  const timeline = groupTimeline(messages, liveTurns)
 
   return (
     <div className="relative min-h-0 flex-1">
       <div className="conversation-scroll h-full overflow-y-auto overflow-x-hidden" ref={scrollRef} onScroll={onScroll}>
-        {messages.length || visibleLiveTurns.length ? <div className="conversation-inner w-full">
-          {entries.map(({ message, dateBreak }) => {
+        {timeline.length ? <div className="conversation-inner w-full">
+          {timeline.map((message, index) => {
+            if ('botName' in message) {
+              const turn = message
+              const sender = resolved(turn.botId, turn.botName)
+              return <div className="conversation-entry" key={`${turn.turnId}-${turn.segment}`}>
+                <div className="chat chat-start message-row group">
+                  <div className="mb-1 flex items-center gap-1.5 text-xs text-base-content/55"><BotAvatar bot={sender} size="sm" /><span>{sender.name}</span>{turn.kind === 'coordinator' && <span className="badge badge-ghost badge-xs">{t("主持")}</span>}</div>
+                  {!turn.content && !turn.done ? <div className="chat-bubble message-bubble assistant-bubble"><TypingDots /></div> : <>
+                    <div className="chat-bubble message-bubble assistant-bubble">
+                      {turn.content && <MarkdownContent content={turn.content} mentions={mentionNames} />}
+                      {turn.done && turn.status === 'failed' && <p className="mt-1 text-xs text-error">{turn.error || t('该 Bot 未能完成回复')}</p>}
+                    </div>
+                    {turn.content && !turn.done && <div className="chat-bubble message-bubble assistant-bubble"><TypingDots /></div>}
+                  </>}
+                </div>
+              </div>
+            }
+            const previous = timeline[index - 1]
+            const dateBreak = !previous || message.createdAt - previous.createdAt > 30 * 60_000 || formatDate(previous.createdAt) !== formatDate(message.createdAt)
             if (message.senderType === 'system' && !message.senderBotId) {
               return <div className="conversation-entry" key={message.id}>
                 {dateBreak && <div className="date-divider"><span>{formatDate(message.createdAt)} {formatTime(message.createdAt)}</span></div>}
@@ -100,21 +113,7 @@ export default function GroupConversation({ group, bots, messages, liveTurns, ge
               </div>
             </div>
           })}
-          {visibleLiveTurns.map((turn) => {
-            const sender = resolved(turn.botId, turn.botName)
-            return <div className="conversation-entry" key={turn.turnId}>
-              <div className="chat chat-start message-row group">
-                <div className="mb-1 flex items-center gap-1.5 text-xs text-base-content/55"><BotAvatar bot={sender} size="sm" /><span>{sender.name}</span>{turn.kind === 'coordinator' && <span className="badge badge-ghost badge-xs">{t("主持")}</span>}</div>
-                {!turn.content && !turn.done ? <div className="chat-bubble message-bubble assistant-bubble"><TypingDots /></div> : <>
-                  <div className="chat-bubble message-bubble assistant-bubble">
-                    {turn.content && <MarkdownContent content={turn.content} mentions={mentionNames} />}
-                    {turn.done && turn.status === 'failed' && <p className="mt-1 text-xs text-error">{turn.error || t('该 Bot 未能完成回复')}</p>}
-                  </div>
-                  {turn.content && !turn.done && <div className="chat-bubble message-bubble assistant-bubble"><TypingDots /></div>}
-                </>}
-              </div>
-            </div>
-          })}
+
         </div> : <div className="flex h-full min-h-[280px] items-center justify-center px-6 py-10 text-center">
           <div className="max-w-md">
             <div className="mx-auto grid size-14 place-items-center rounded-[20px] bg-primary/10 text-primary"><BotAvatar bot={{ color: (group.members[0]?.color ?? 'slate') as BotColor, icon: (group.members[0]?.icon ?? 'qq-animal-01') as BotIcon }} size="lg" /></div>

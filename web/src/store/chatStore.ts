@@ -1,3 +1,4 @@
+import { updateGroupTurns } from '../lib/groupTimeline'
 import { clearReplies, notifyReplies, requestReplyPermission, trackReply } from '../lib/replyNotifications'
 import { t } from '../lib/i18n'
 import { create } from 'zustand'
@@ -243,18 +244,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
       await api.streamGroupRun(token, id, runId, (event) => {
         if (!current(token) || groupStreams.get(id) !== connection || get().groupStreamRuns[id] !== runId) return
         set((state) => {
-          const turns = [...(state.groupLiveTurns[id] ?? [])]
-          if (event.type === 'turn_start' && event.turnId) {
-            if (!turns.some((turn) => turn.turnId === event.turnId)) {
-              turns.push({ turnId: event.turnId, botId: event.botId ?? '', botName: event.botName ?? 'Bot', kind: event.kind, content: '', done: false })
-            }
-          } else if (event.type === 'turn_delta' && event.turnId) {
-            const index = turns.findIndex((turn) => turn.turnId === event.turnId)
-            if (index >= 0) turns[index] = { ...turns[index], content: turns[index].content + (event.delta ?? '') }
-          } else if (event.type === 'turn_end' && event.turnId) {
-            const index = turns.findIndex((turn) => turn.turnId === event.turnId)
-            if (index >= 0) turns[index] = { ...turns[index], done: true, status: event.status, error: event.error, messageId: event.messageId }
-          }
+          const turns = updateGroupTurns(state.groupLiveTurns[id] ?? [], event)
           return { groupLiveTurns: { ...state.groupLiveTurns, [id]: turns } }
         })
       }, controller.signal)
@@ -616,11 +606,11 @@ export const useChatStore = create<ChatState>()((set, get) => {
           revision++
           set((state) => ({
             groupMessages: { ...state.groupMessages, [id]: (state.groupMessages[id] ?? []).map((message) => message.id === localId ? result.message : message) },
-            groupPendingRuns: { ...state.groupPendingRuns, [id]: result.run.id },
+            groupPendingRuns: { ...state.groupPendingRuns, [id]: groupStreams.get(id)?.runId ?? result.run.id },
             groupGenerating: { ...state.groupGenerating, [id]: true },
           }))
           trackReply('group:' + id + ':' + result.run.id)
-          if (groupStreams.get(id)?.runId !== result.run.id) void watchGroupRun(token, id, result.run.id)
+          if (!groupStreams.has(id)) void watchGroupRun(token, id, result.run.id)
           void get().refreshGroupConversation(id)
         }
         releaseLocalUrls(localId)

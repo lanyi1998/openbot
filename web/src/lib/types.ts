@@ -127,6 +127,7 @@ export interface ShareMeta {
 }
 
 export interface ShareMessage {
+  turnId?: string
   id: string
   runId?: string
   role?: string
@@ -141,17 +142,8 @@ export interface ShareMessage {
   createdAt: number
 }
 
-export interface ShareStreamEvent {
-  delta?: string
+export interface ShareStreamEvent extends Partial<GroupStreamEvent> {
   done?: boolean
-  status?: string
-  type?: string
-  turnId?: string
-  botId?: string
-  botName?: string
-  kind?: string
-  messageId?: number
-  error?: string
 }
 
 export interface RoutineForm {
@@ -196,6 +188,8 @@ export interface GroupRun {
 }
 
 export interface LiveGroupTurn {
+  segment: number
+  createdAt: number
   turnId: string
   botId: string
   botName: string
@@ -208,6 +202,8 @@ export interface LiveGroupTurn {
 }
 
 export interface GroupStreamEvent {
+  segment?: number
+  createdAt?: number
   type: 'turn_start' | 'turn_delta' | 'turn_end' | 'run_end'
   turnId?: string
   botId?: string

@@ -1,26 +1,15 @@
+import { groupTimeline, updateGroupTurns } from '../lib/groupTimeline'
 import { listSeparator, t } from '../lib/i18n'
 import { ArrowDown, Download, FileText, Image as ImageIcon, Lock, UsersRound } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { api } from '../lib/api'
 import { formatDate, formatFileSize, formatTime } from '../lib/format'
-import type { Attachment, BotColor, BotIcon, ShareMessage, ShareMeta, ShareStreamEvent } from '../lib/types'
+import type { Attachment, BotColor, BotIcon, ShareMessage, ShareMeta, ShareStreamEvent, LiveGroupTurn } from '../lib/types'
 import BotAvatar, { getBotPalette } from './BotAvatar'
 import MarkdownContent from './MarkdownContent'
 import TypingDots from './TypingDots'
 import LanguageToggle from './LanguageToggle'
-
-interface LiveTurn {
-  turnId: string
-  botId: string
-  botName: string
-  kind?: string
-  content: string
-  done: boolean
-  status?: string
-  error?: string
-  messageId?: number
-}
 
 const rasterTypes = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 
@@ -91,7 +80,7 @@ export default function ShareViewer({ token }: { token: string }) {
   const [meta, setMeta] = useState<ShareMeta | null>(null)
   const [messages, setMessages] = useState<ShareMessage[]>([])
   const [liveText, setLiveText] = useState('')
-  const [liveTurns, setLiveTurns] = useState<LiveTurn[]>([])
+  const [liveTurns, setLiveTurns] = useState<LiveGroupTurn[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [loadingOlder, setLoadingOlder] = useState(false)
@@ -127,13 +116,8 @@ export default function ShareViewer({ token }: { token: string }) {
           }
           return
         }
-        if (event.type === 'turn_start' && event.turnId) {
-          setLiveTurns((turns) => turns.some((turn) => turn.turnId === event.turnId) ? turns : [...turns, { turnId: event.turnId!, botId: event.botId ?? '', botName: event.botName ?? 'Bot', kind: event.kind, content: '', done: false }])
-        } else if (event.type === 'turn_delta' && event.turnId) {
-          setLiveTurns((turns) => turns.map((turn) => turn.turnId === event.turnId ? { ...turn, content: turn.content + (event.delta ?? '') } : turn))
-        } else if (event.type === 'turn_end' && event.turnId) {
-          setLiveTurns((turns) => turns.map((turn) => turn.turnId === event.turnId ? { ...turn, done: true, status: event.status, error: event.error, messageId: event.messageId } : turn))
-        } else if (event.type === 'run_end') {
+        setLiveTurns((turns) => updateGroupTurns(turns, event))
+        if (event.type === 'run_end') {
           streamRef.current = null
         }
       }
@@ -223,8 +207,6 @@ export default function ShareViewer({ token }: { token: string }) {
   }, [meta])
 
   const mentionNames = useMemo(() => meta?.targetType === 'group' ? (meta.group?.members.map((member) => member.name) ?? []) : meta?.targetName ? [meta.targetName] : [], [meta])
-  const persistedIds = useMemo(() => new Set(messages.map((message) => message.id)), [messages])
-  const visibleLiveTurns = liveTurns.filter((turn) => !turn.messageId || !persistedIds.has(String(turn.messageId)))
 
   if (loading) return <div className="flex h-dvh items-center justify-center bg-[#f8f8f8] text-sm text-base-content/55"><span className="loading loading-spinner loading-sm" />{t("正在加载分享内容…")}</div>
   if (error && !meta) return <div className="flex h-dvh items-center justify-center bg-[#f8f8f8] p-6 text-center"><div><h1 className="text-lg font-semibold">{t("无法查看分享")}</h1><p className="mt-2 text-sm text-base-content/55">{error === t('该资源已不存在') ? t('分享链接无效或已被取消') : error}</p></div></div>
@@ -232,6 +214,7 @@ export default function ShareViewer({ token }: { token: string }) {
   const title = meta?.targetName ?? t('分享对话')
   const isGroup = meta?.targetType === 'group'
   const activeRun = meta?.activeRun
+  const timeline = isGroup ? groupTimeline(messages, activeRun ? liveTurns : []) : messages
   let lastDate = ''
 
   return (
@@ -252,7 +235,25 @@ export default function ShareViewer({ token }: { token: string }) {
         }}>
           <div className="conversation-inner mx-auto w-full max-w-4xl">
             {hasOlder && <button type="button" className="btn btn-ghost btn-sm self-center rounded-full text-base-content/60" disabled={loadingOlder} onClick={() => void loadOlder()}>{loadingOlder ? t('加载中…') : t('加载更早的消息')}</button>}
-            {messages.map((message) => {
+            {timeline.map((message) => {
+              if ('botName' in message) {
+                const turn = message
+              const member = memberMap.get(turn.botId)
+              const sender = { color: (member?.color ?? 'slate') as BotColor, icon: (member?.icon ?? 'qq-animal-01') as BotIcon }
+              const senderName = member?.name ?? turn.botName
+              return <div className="conversation-entry" key={`${turn.turnId}-${turn.segment}`}>
+                <div className="chat chat-start message-row group">
+                  <div className="mb-1 flex items-center gap-1.5 text-xs text-base-content/55"><BotAvatar bot={sender} size="sm" /><span>{senderName}</span></div>
+                  {!turn.content && !turn.done ? <div className="chat-bubble message-bubble assistant-bubble"><TypingDots /></div> : <>
+                    <div className="chat-bubble message-bubble assistant-bubble">
+                      {turn.content && <MarkdownContent content={turn.content} mentions={mentionNames} />}
+                      {turn.done && turn.status === 'failed' && <p className="mt-1 text-xs text-error">{turn.error || t('该 Bot 未能完成回复')}</p>}
+                    </div>
+                    {turn.content && !turn.done && <div className="chat-bubble message-bubble assistant-bubble"><TypingDots /></div>}
+                  </>}
+                </div>
+              </div>
+              }
               const date = new Date(message.createdAt).toDateString()
               const showDate = date !== lastDate
               lastDate = date
@@ -302,24 +303,8 @@ export default function ShareViewer({ token }: { token: string }) {
                 </div>
               </div>
             )}
-            {isGroup && activeRun && (
-              visibleLiveTurns.length > 0 ? visibleLiveTurns.map((turn) => {
-                const member = memberMap.get(turn.botId)
-                const sender = { color: (member?.color ?? 'slate') as BotColor, icon: (member?.icon ?? 'qq-animal-01') as BotIcon }
-                const senderName = member?.name ?? turn.botName
-                return <div className="conversation-entry" key={turn.turnId}>
-                  <div className="chat chat-start message-row group">
-                    <div className="mb-1 flex items-center gap-1.5 text-xs text-base-content/55"><BotAvatar bot={sender} size="sm" /><span>{senderName}</span></div>
-                    {!turn.content && !turn.done ? <div className="chat-bubble message-bubble assistant-bubble"><TypingDots /></div> : <>
-                      <div className="chat-bubble message-bubble assistant-bubble">
-                        {turn.content && <MarkdownContent content={turn.content} mentions={mentionNames} />}
-                        {turn.done && turn.status === 'failed' && <p className="mt-1 text-xs text-error">{turn.error || t('该 Bot 未能完成回复')}</p>}
-                      </div>
-                      {turn.content && !turn.done && <div className="chat-bubble message-bubble assistant-bubble"><TypingDots /></div>}
-                    </>}
-                  </div>
-                </div>
-              }) : <div className="conversation-entry"><div className="chat chat-start message-row"><div className="chat-bubble message-bubble assistant-bubble"><TypingDots /></div></div></div>
+            {isGroup && activeRun && !liveTurns.length && (
+              <div className="conversation-entry"><div className="chat chat-start message-row"><div className="chat-bubble message-bubble assistant-bubble"><TypingDots /></div></div></div>
             )}
           </div>
         </div>

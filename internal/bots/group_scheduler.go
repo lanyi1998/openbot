@@ -272,20 +272,7 @@ func (ge *groupExecution) runTurn(ctx context.Context, bot models.Bot, kind stri
 		s.finishGroupTurn(&turn, visible, Failed, 0, llm.Usage{}, err)
 		return "", llm.Usage{}, err
 	}
-	output := &replyOutput{emit: func(int, string) {}}
-	if visible {
-		writer := s.groupStream().Writer(ge.run.ID, turn.ID)
-		lastSegment := -1
-		output.emit = func(segment int, delta string) {
-			if segment != lastSegment {
-				if lastSegment >= 0 {
-					writer("\n\n")
-				}
-				lastSegment = segment
-			}
-			writer(delta)
-		}
-	}
+	output, segmentTimes := s.groupStream().replyOutput(ge.run.ID, turn.ID, visible)
 	turnCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -347,8 +334,11 @@ func (ge *groupExecution) runTurn(ctx context.Context, bot models.Bot, kind stri
 		audience = canonicalAudience(ids)
 	}
 	var replyMessageID uint64
-	for _, segment := range output.visibleSegments() {
-		saved, _, err := s.Store.AppendGroupMessage(models.GroupMessage{UserID: ge.run.UserID, GroupID: ge.group.ID, RunID: ge.run.ID, TurnID: turn.ID, SenderType: models.GroupSenderBot, SenderBotID: bot.ID, SenderName: bot.Name, AudienceBotIDs: audience, Visibility: replyVisibility, Content: segment})
+	for index, segment := range output.segments {
+		if strings.TrimSpace(segment) == "" {
+			continue
+		}
+		saved, _, err := s.Store.AppendGroupMessage(models.GroupMessage{UserID: ge.run.UserID, GroupID: ge.group.ID, RunID: ge.run.ID, TurnID: turn.ID, SenderType: models.GroupSenderBot, SenderBotID: bot.ID, SenderName: bot.Name, AudienceBotIDs: audience, Visibility: replyVisibility, Content: segment, CreatedAt: segmentTimes[index]})
 		if err != nil {
 			s.finishGroupTurn(&turn, visible, Failed, 0, usage, err)
 			return "", usage, err

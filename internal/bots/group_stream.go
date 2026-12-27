@@ -1,8 +1,14 @@
 package bots
 
-import "sync"
+import (
+	"strings"
+	"sync"
+	"time"
+)
 
 type GroupStreamEvent struct {
+	Segment   int    `json:"segment,omitempty"`
+	CreatedAt int64  `json:"createdAt,omitempty"`
 	Type      string `json:"type"`
 	TurnID    string `json:"turnId,omitempty"`
 	BotID     string `json:"botId,omitempty"`
@@ -66,13 +72,19 @@ func (h *GroupStreamHub) Publish(runID string, event GroupStreamEvent) {
 	state.notify()
 }
 
-func (h *GroupStreamHub) Writer(runID, turnID string) func(string) {
-	return func(delta string) {
-		if delta == "" {
+// Keep the first visible delta's time through stream replay and message persistence.
+func (h *GroupStreamHub) replyOutput(runID, turnID string, visible bool) (*replyOutput, map[int]time.Time) {
+	started := make(map[int]time.Time)
+	output := &replyOutput{emit: func(index int, delta string) {
+		if started[index].IsZero() && strings.TrimSpace(delta) != "" {
+			started[index] = time.Now()
+		}
+		if !visible || started[index].IsZero() {
 			return
 		}
-		h.Publish(runID, GroupStreamEvent{Type: "turn_delta", TurnID: turnID, Delta: delta})
-	}
+		h.Publish(runID, GroupStreamEvent{Type: "turn_delta", TurnID: turnID, Segment: index, CreatedAt: started[index].UnixMilli(), Delta: delta})
+	}}
+	return output, started
 }
 
 func (h *GroupStreamHub) Finish(runID, status, errorMessage string) {
