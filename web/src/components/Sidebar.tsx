@@ -1,6 +1,6 @@
 import { t } from '../lib/i18n'
 import { Plus, Search, Settings2, UsersRound, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { type HTMLAttributes, useEffect, useRef, useState } from 'react'
 import { useChatStore } from '../store/chatStore'
 import { messagePreview } from '../lib/format'
 import BotAvatar from './BotAvatar'
@@ -16,7 +16,8 @@ interface SidebarProps {
 }
 
 export default function Sidebar({ open, onClose, onCreate, onCreateGroup, onWorkspace }: SidebarProps) {
-  const { session, profile, bots, messages, activeBotId, generating, selectBot, groups, groupMessages, activeGroupId, groupGenerating, selectGroup } = useChatStore()
+  const { session, profile, bots, messages, activeBotId, generating, selectBot, groups, groupMessages, activeGroupId, groupGenerating, selectGroup, refresh } = useChatStore()
+  const pullToRefresh = usePullToRefresh(refresh)
   const displayName = profile?.name?.trim() || session?.login || t('我的工作区')
   const initials = (displayName.replace(/\s+/g, '').slice(0, 2) || 'OB').toUpperCase()
   const [query, setQuery] = useState('')
@@ -74,7 +75,8 @@ export default function Sidebar({ open, onClose, onCreate, onCreateGroup, onWork
             {query && <button type="button" className="btn btn-ghost btn-xs btn-circle" onClick={() => setQuery('')} aria-label={t("清空搜索")}><X size={14} /></button>}
           </label>}
         </div>
-        <nav className="sidebar-list min-h-0 flex-1 overflow-y-auto" aria-label={t("会话")}>
+        <nav {...pullToRefresh} className="sidebar-list relative min-h-0 flex-1 select-none overflow-y-auto overscroll-y-contain" aria-label={t("会话")}>
+          {pullToRefresh['aria-busy'] && <span className="loading loading-spinner loading-xs absolute top-0 left-1/2 -translate-x-1/2 pointer-events-none" />}
           {!!filteredGroups.length && <p className="px-3 pb-1 pt-2 text-xs font-medium text-base-content/45">{t("群聊")}</p>}
           {filteredGroups.map((group) => {
             const active = group.id === activeGroupId
@@ -117,4 +119,67 @@ export default function Sidebar({ open, onClose, onCreate, onCreateGroup, onWork
       </aside>
     </>
   )
+}
+
+function usePullToRefresh(refresh: () => Promise<void>) {
+  const [refreshing, setRefreshing] = useState(false)
+  const busy = useRef(false)
+  const start = useRef<{ clientX: number; clientY: number } | null>(null)
+  const dragged = useRef(false)
+  const lastWheel = useRef(-Infinity)
+
+  async function refreshList() {
+    if (busy.current) return
+    busy.current = true
+    setRefreshing(true)
+    try {
+      await refresh()
+    } finally {
+      busy.current = false
+      setRefreshing(false)
+    }
+  }
+
+  function pull(point: { clientX: number; clientY: number }) {
+    if (!start.current) return
+    const distance = point.clientY - start.current.clientY
+    if (distance < -8 || Math.abs(point.clientX - start.current.clientX) > 32) {
+      start.current = null
+    } else if (distance >= 48) {
+      start.current = null
+      dragged.current = true
+      void refreshList()
+    }
+  }
+
+  return {
+    'aria-busy': refreshing,
+    onTouchStart(event) {
+      dragged.current = false
+      start.current = event.touches.length === 1 && event.currentTarget.scrollTop <= 0 ? event.touches[0] : null
+    },
+    onTouchMove(event) {
+      if (event.touches.length === 1) pull(event.touches[0])
+      else start.current = null
+    },
+    onMouseDown(event) {
+      dragged.current = false
+      start.current = event.button === 0 && event.currentTarget.scrollTop <= 0 ? event : null
+    },
+    onMouseMove(event) {
+      if (event.buttons === 1) pull(event)
+      else start.current = null
+    },
+    onClickCapture(event) {
+      if (dragged.current && event.detail) event.stopPropagation()
+    },
+    onWheel(event) {
+      // 触控板的惯性滚动到顶时，等下一次主动滑动再刷新。
+      const first = event.timeStamp - lastWheel.current > 250
+      lastWheel.current = event.timeStamp
+      if (first && !event.ctrlKey && event.currentTarget.scrollTop <= 0 && -event.deltaY > Math.abs(event.deltaX)) {
+        void refreshList()
+      }
+    },
+  } satisfies HTMLAttributes<HTMLElement>
 }
