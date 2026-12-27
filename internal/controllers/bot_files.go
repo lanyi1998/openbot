@@ -136,6 +136,28 @@ func workspaceFileDownload(c *gin.Context, manager bots.FileManager) {
 	http.ServeContent(c.Writer, c.Request, filename, info.ModTime(), file)
 }
 
+func workspaceFileSave(c *gin.Context, manager bots.FileManager) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, bots.MaxBotFileUpload+(1<<20))
+	var input struct {
+		Path    string `json:"path"`
+		Content string `json:"content"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		botResponse(c, nil, bots.ErrInvalid)
+		return
+	}
+	entry, err := manager.SaveText(input.Path, input.Content)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			botResponse(c, nil, gorm.ErrRecordNotFound)
+			return
+		}
+		botResponse(c, nil, err)
+		return
+	}
+	botResponse(c, entry, nil)
+}
+
 func workspaceFileDelete(c *gin.Context, manager bots.FileManager) {
 	if err := manager.Delete(c.Query("path")); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -176,6 +198,14 @@ func (ct *Ctx) BotFilesDownload(c *gin.Context) {
 	workspaceFileDownload(c, manager)
 }
 
+func (ct *Ctx) BotFilesSave(c *gin.Context) {
+	manager, ok := ct.botFileManager(c)
+	if !ok {
+		return
+	}
+	workspaceFileSave(c, manager)
+}
+
 func (ct *Ctx) BotFilesDelete(c *gin.Context) {
 	manager, ok := ct.botFileManager(c)
 	if !ok {
@@ -210,6 +240,14 @@ func (ct *Ctx) GroupFilesDownload(c *gin.Context) {
 		return
 	}
 	workspaceFileDownload(c, manager)
+}
+
+func (ct *Ctx) GroupFilesSave(c *gin.Context) {
+	manager, ok := ct.groupFileManager(c)
+	if !ok {
+		return
+	}
+	workspaceFileSave(c, manager)
 }
 
 func (ct *Ctx) GroupFilesDelete(c *gin.Context) {

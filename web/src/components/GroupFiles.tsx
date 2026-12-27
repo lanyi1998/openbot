@@ -15,6 +15,7 @@ export default function GroupFiles({ group }: { group: GroupChat }) {
       load={(_scope, path) => api.groupFiles(token, group.id, path)}
       upload={(_scope, path, files, paths) => api.uploadGroupFiles(token, group.id, path, files, paths)}
       download={(_scope, path) => api.downloadGroupFile(token, group.id, path)}
+      save={(_scope, path, content) => api.saveGroupFile(token, group.id, path, content)}
       remove={(_scope, path) => api.deleteGroupFile(token, group.id, path)}
       emptyLabel={() => t('群共享文件夹为空，可上传文件或文件夹')}
     />

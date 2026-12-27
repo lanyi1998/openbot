@@ -1,5 +1,5 @@
 import { t } from '../lib/i18n'
-import { ChevronRight, Download, Eye, FileText, Folder, FolderUp, RefreshCw, Trash2, Upload, X } from 'lucide-react'
+import { ChevronRight, Download, Eye, FileText, Folder, FolderUp, Pencil, RefreshCw, Trash2, Upload, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { formatFileSize } from '../lib/format'
 import type { BotFileEntry } from '../lib/types'
@@ -17,6 +17,7 @@ interface FileManagerProps {
   load: (scope: string, path: string) => Promise<BotFileEntry[]>
   upload: (scope: string, path: string, files: File[], paths: string[]) => Promise<unknown>
   download: (scope: string, path: string) => Promise<Blob>
+  save?: (scope: string, path: string, content: string) => Promise<unknown>
   remove: (scope: string, path: string) => Promise<unknown>
   emptyLabel?: (scope: string) => string
 }
@@ -70,7 +71,7 @@ function parseDelimited(text: string, delimiter: string) {
   return rows
 }
 
-export default function FileManager({ roots, load: loadFiles, upload: uploadFiles, download: downloadFile, remove: removeFile, emptyLabel }: FileManagerProps) {
+export default function FileManager({ roots, load: loadFiles, upload: uploadFiles, download: downloadFile, save: saveFile, remove: removeFile, emptyLabel }: FileManagerProps) {
   const [scope, setScope] = useState(roots[0]?.id ?? '')
   const [path, setPath] = useState('')
   const [entries, setEntries] = useState<BotFileEntry[]>([])
@@ -81,6 +82,10 @@ export default function FileManager({ roots, load: loadFiles, upload: uploadFile
   const [deleting, setDeleting] = useState('')
   const [error, setError] = useState('')
   const [preview, setPreview] = useState<{ entry: BotFileEntry; kind: 'image' | 'markdown' | 'csv'; url?: string; text?: string; rows?: string[][]; loading: boolean; error: string } | null>(null)
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState('')
   const previewUrlRef = useRef('')
   const fileInputRef = useRef<HTMLInputElement>(null)
   const folderInputRef = useRef<HTMLInputElement>(null)
@@ -129,15 +134,23 @@ export default function FileManager({ roots, load: loadFiles, upload: uploadFile
 
   useEffect(() => () => releasePreviewUrl(), [])
 
+  function resetEditing() {
+    setEditing(false)
+    setDraft('')
+    setSaveError('')
+  }
+
   function closePreview() {
     releasePreviewUrl()
+    resetEditing()
     setPreview(null)
   }
 
-  async function openPreview(entry: BotFileEntry) {
+  async function openPreview(entry: BotFileEntry, edit = false) {
     const kind = previewKind(entry.name)
     if (!kind || !scope) return
     closePreview()
+    resetEditing()
     setPreview({ entry, kind, loading: true, error: '' })
     try {
       const blob = await downloadFile(scope, entry.path)
@@ -151,6 +164,8 @@ export default function FileManager({ roots, load: loadFiles, upload: uploadFile
         setPreview((current) => current && current.entry.path === entry.path ? { ...current, rows, loading: false } : current)
       } else {
         const text = await blob.text()
+        setDraft(text)
+        setEditing(edit && kind === 'markdown')
         setPreview((current) => current && current.entry.path === entry.path ? { ...current, text, loading: false } : current)
       }
     } catch (err) {
@@ -191,6 +206,22 @@ export default function FileManager({ roots, load: loadFiles, upload: uploadFile
       setError(err instanceof Error ? err.message : t('上传失败，请重试'))
     } finally {
       setUploading(false)
+    }
+  }
+
+  async function saveMarkdown() {
+    if (!preview || !saveFile || saving) return
+    setSaving(true)
+    setSaveError('')
+    try {
+      await saveFile(scope, preview.entry.path, draft)
+      setPreview((current) => current ? { ...current, text: draft } : current)
+      resetEditing()
+      await load(true)
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : t('保存文件失败'))
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -272,6 +303,7 @@ export default function FileManager({ roots, load: loadFiles, upload: uploadFile
                   : <span className="block truncate text-[13px]">{entry.name}</span>}
                 <span className="block text-[11px] text-base-content/45">{formatFileSize(entry.size ?? 0)}</span>
               </span>
+              {previewKind(entry.name) === 'markdown' && saveFile && <button type="button" className="btn btn-ghost btn-xs btn-circle text-base-content/50" onClick={() => void openPreview(entry, true)} title={t("编辑文件")} aria-label={t("编辑文件")}><Pencil size={14} /></button>}
               {previewKind(entry.name) && <button type="button" className="btn btn-ghost btn-xs btn-circle text-base-content/50" onClick={() => void openPreview(entry)} title={t("预览 {0}", entry.name)} aria-label={t("预览 {0}", entry.name)}><Eye size={14} /></button>}
               <button type="button" className="btn btn-ghost btn-xs btn-circle text-base-content/50" disabled={!!downloading} onClick={() => void download(entry)} title={t("下载 {0}", entry.name)} aria-label={t("下载 {0}", entry.name)}>{downloading === entry.path ? <span className="loading loading-spinner loading-xs" /> : <Download size={14} />}</button>
               <button type="button" className="btn btn-ghost btn-xs btn-circle text-base-content/45 hover:text-error" disabled={!!deleting} onClick={() => void remove(entry)} title={t("删除 {0}", entry.name)} aria-label={t("删除 {0}", entry.name)}>{deleting === entry.path ? <span className="loading loading-spinner loading-xs" /> : <Trash2 size={13} />}</button>
@@ -282,6 +314,10 @@ export default function FileManager({ roots, load: loadFiles, upload: uploadFile
         <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl" onClick={(event) => event.stopPropagation()}>
           <header className="flex items-center gap-2 border-b border-base-200 px-4 py-3">
             <span className="min-w-0 flex-1 truncate text-sm font-medium">{preview.entry.name}</span>
+            {preview.kind === 'markdown' && saveFile && !preview.loading && !preview.error && (editing ? <>
+              <button type="button" className="btn btn-ghost btn-xs rounded-lg text-base-content/60" disabled={saving} onClick={() => { resetEditing(); setDraft(preview.text ?? '') }}>{t("取消")}</button>
+              <button type="button" className="btn btn-primary btn-xs rounded-lg" disabled={saving || draft === (preview.text ?? '')} onClick={() => void saveMarkdown()}>{saving ? t('保存中…') : t('保存')}</button>
+            </> : <button type="button" className="btn btn-ghost btn-xs rounded-lg text-base-content/60" onClick={() => { setDraft(preview.text ?? ''); setSaveError(''); setEditing(true) }} title={t("编辑文件")} aria-label={t("编辑文件")}><Pencil size={14} /></button>)}
             <button type="button" className="btn btn-ghost btn-xs rounded-lg text-base-content/60" disabled={!!downloading} onClick={() => void download(preview.entry)} title={t("下载")} aria-label={t("下载")}><Download size={14} /></button>
             <button type="button" className="btn btn-ghost btn-xs btn-circle text-base-content/60" onClick={closePreview} title={t("关闭预览")} aria-label={t("关闭预览")}><X size={16} /></button>
           </header>
@@ -289,7 +325,10 @@ export default function FileManager({ roots, load: loadFiles, upload: uploadFile
             {preview.loading ? <div className="flex items-center justify-center gap-2 py-10 text-sm text-base-content/50"><span className="loading loading-spinner loading-sm" />{t("加载中…")}</div>
               : preview.error ? <div className="py-10 text-center text-sm text-error">{preview.error}</div>
                 : preview.kind === 'image' && preview.url ? <div className="flex min-h-full items-center justify-center"><img src={preview.url} alt={preview.entry.name} className="max-h-[70vh] max-w-full rounded-lg object-contain" /></div>
-                  : preview.kind === 'markdown' && preview.text !== undefined ? <div className="mx-auto max-w-2xl rounded-xl border border-base-200 bg-white px-5 py-4"><MarkdownContent content={preview.text} /></div>
+                  : preview.kind === 'markdown' && preview.text !== undefined ? (editing ? <div>
+                    <textarea value={draft} onChange={(event) => setDraft(event.target.value)} aria-label={t("编辑文件")} spellCheck={false} className="min-h-[50vh] w-full resize-y rounded-xl border border-base-200 bg-white p-4 font-mono text-xs leading-relaxed outline-none focus:border-base-300" />
+                    {saveError && <p className="mt-2 rounded-xl bg-error/10 px-3 py-2 text-xs text-error" role="alert">{saveError}</p>}
+                  </div> : <div className="mx-auto max-w-2xl rounded-xl border border-base-200 bg-white px-5 py-4"><MarkdownContent content={preview.text} /></div>)
                     : preview.kind === 'csv' && preview.rows ? (preview.rows.length === 0 ? <div className="py-10 text-center text-sm text-base-content/50">{t('文件为空')}</div> : <div>
                       <div className="overflow-auto rounded-xl border border-base-200 bg-white">
                         <table className="min-w-full border-collapse text-left text-xs">

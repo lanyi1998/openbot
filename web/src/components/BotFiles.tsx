@@ -19,6 +19,7 @@ export default function BotFiles({ bot }: { bot: Bot }) {
     load={(scope, path) => api.botFiles(token, bot.id, scope, path)}
     upload={(scope, path, files, paths) => api.uploadBotFiles(token, bot.id, scope, path, files, paths)}
     download={(scope, path) => api.downloadBotFile(token, bot.id, scope, path)}
+    save={(scope, path, content) => api.saveBotFile(token, bot.id, scope, path, content)}
     remove={(scope, path) => api.deleteBotFile(token, bot.id, scope, path)}
     emptyLabel={(scope) => scope === 'skills' ? t('还没有私有技能，可上传技能文件夹') : t('还没有交付物')}
   />

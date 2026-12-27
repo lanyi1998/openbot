@@ -158,6 +158,9 @@ export const api = {
     if (paths) for (const item of paths) body.append('paths', item)
     return request<BotFileEntry[]>(`/bots/${botId}/files`, token, { method: 'POST', body })
   },
+  saveBotFile(token: string, botId: string, scope: string, path: string, content: string) {
+    return request<BotFileEntry>(`/bots/${botId}/files?${new URLSearchParams({ scope })}`, token, { method: 'PUT', body: JSON.stringify({ path, content }) })
+  },
   async downloadBotFile(token: string, botId: string, scope: string, path: string) {
     const query = new URLSearchParams({ scope, path })
     const response = await requestResponse(`/bots/${botId}/files/download?${query}`, token, { cache: 'no-store' })
@@ -305,6 +308,9 @@ export const api = {
     for (const file of files) body.append('files', file, file.name)
     if (paths) for (const item of paths) body.append('paths', item)
     return request<BotFileEntry[]>(`/groups/${groupId}/files`, token, { method: 'POST', body })
+  },
+  saveGroupFile(token: string, groupId: string, path: string, content: string) {
+    return request<BotFileEntry>(`/groups/${groupId}/files`, token, { method: 'PUT', body: JSON.stringify({ path, content }) })
   },
   async downloadGroupFile(token: string, groupId: string, path: string) {
     const query = new URLSearchParams({ path })

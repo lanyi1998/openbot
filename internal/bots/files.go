@@ -197,6 +197,23 @@ func (m FileManager) upload(dir, relative string, source io.Reader, limit int64)
 	return BotFileEntry{Name: path.Base(clean), Path: clean, Size: info.Size(), ModifiedAt: info.ModTime()}, nil
 }
 
+// SaveText overwrites an existing regular file with text content.
+func (m FileManager) SaveText(name, content string) (BotFileEntry, error) {
+	lock := m.writeLock()
+	lock.Lock()
+	defer lock.Unlock()
+	file, info, err := m.Open(name)
+	if err != nil {
+		return BotFileEntry{}, err
+	}
+	file.Close()
+	if info.IsDir() {
+		return BotFileEntry{}, ErrInvalid
+	}
+	dir, base := path.Split(name)
+	return m.upload(strings.TrimSuffix(dir, "/"), base, strings.NewReader(content), MaxBotFileUpload)
+}
+
 func (m FileManager) Delete(name string) error {
 	lock := m.writeLock()
 	lock.Lock()

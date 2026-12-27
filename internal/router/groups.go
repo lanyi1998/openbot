@@ -24,6 +24,7 @@ func registerGroupRoutes(api *gin.RouterGroup, ct *controllers.Ctx) {
 	g.DELETE("/:groupID/routines/:routineID", ct.GroupDeleteRoutine)
 	g.GET("/:groupID/files", ct.GroupFilesList)
 	g.POST("/:groupID/files", ct.GroupFilesUpload)
+	g.PUT("/:groupID/files", ct.GroupFilesSave)
 	g.GET("/:groupID/files/download", ct.GroupFilesDownload)
 	g.DELETE("/:groupID/files", ct.GroupFilesDelete)
 	g.GET("/:groupID/runs", ct.GroupRuns)

@@ -19,6 +19,7 @@ func registerBotRoutes(api *gin.RouterGroup, ct *controllers.Ctx) {
 	g.POST("/:botID/messages/:messageID/resend", ct.BotResendMessage)
 	g.GET("/:botID/files", ct.BotFilesList)
 	g.POST("/:botID/files", ct.BotFilesUpload)
+	g.PUT("/:botID/files", ct.BotFilesSave)
 	g.GET("/:botID/files/download", ct.BotFilesDownload)
 	g.DELETE("/:botID/files", ct.BotFilesDelete)
 	g.GET("/:botID/attachments/:attachmentID", ct.BotAttachment)

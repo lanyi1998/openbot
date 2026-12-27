@@ -258,6 +258,8 @@ export default {
     "复制链接": "Copy link",
     "失败": "Failed",
     "文件为空": "File is empty",
+    "编辑文件": "Edit file",
+    "保存文件失败": "Failed to save file",
     "仅预览前 {0} 行、{1} 列": "Previewing the first {0} rows and {1} columns only",
     "成功": "Success",
     "调用次数": "Calls",
