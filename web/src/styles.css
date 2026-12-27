@@ -156,7 +156,7 @@ button:focus-visible {
   line-height: 1.5;
 }
 .conversation-entry:first-child .date-divider { padding-top: 0; }
-.conversation-event { min-height: 24px; padding: 2px 0; color: #666666; font-size: 12px; font-weight: 500; line-height: 20px; }
+.conversation-event { min-height: 24px; padding: 2px 0; color: #666666; font-size: 12px; font-weight: 500; line-height: 20px; overflow-wrap: anywhere; }
 .message-row {
   position: relative;
   display: flex;
@@ -290,17 +290,15 @@ button:focus-visible {
   .app-shell { border: 0; border-radius: 0; }
   .sidebar { max-width: 90vw; box-shadow: 8px 0 30px #1c1c2522; }
   .main-panel { --chat-gutter: 12px; }
-  .chat-header-bar { height: 65px; }
+  .chat-header-bar { height: 65px; grid-template-columns: auto minmax(0, 1fr) auto; }
   .conversation-inner { padding-top: 82px; padding-bottom: 24px; }
   .message-row.chat-end { padding-right: 40px; }
   .chat-end .message-tools { right: 42px; }
   .message-row .chat-bubble { max-width: 88%; }
   .chat-header-bar .header-action { min-width: 36px; padding: 0 8px; }
-  .bot-title-pill { max-width: 52vw; }
+  .bot-title-pill { justify-self: center; max-width: 100%; }
   .composer-control { width: 32px; height: 32px; }
-  /* 避免 iOS Safari 聚焦小字号输入框时自动放大聊天页。 */
-  .composer-input, .message-edit-input, .sidebar-search input { font-size: 16px; }
-  .composer-input { min-height: 32px; padding-block: 5px; }
+  .composer-input { width: 0; min-height: 32px; padding-block: 5px; }
 }
 
 @media (hover: none) {
