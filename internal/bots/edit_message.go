@@ -110,7 +110,7 @@ func (s Store) EditAndResend(user uint64, botID string, messageID uint64, conten
 		run = models.BotRun{ID: uuid.NewString(), UserID: user, BotID: botID, MessageID: messageID, Status: Queued}
 		now := time.Now()
 		if err := tx.Model(&models.BotMessage{}).Where("user_id = ? AND bot_id = ? AND id = ?", user, botID, messageID).
-			Updates(map[string]any{"content": content, "run_id": run.ID, "created_at": now}).Error; err != nil {
+			Updates(map[string]any{"type": models.MessageTypeNormal, "content": content, "run_id": run.ID, "created_at": now}).Error; err != nil {
 			return err
 		}
 		if err := tx.Create(&run).Error; err != nil {

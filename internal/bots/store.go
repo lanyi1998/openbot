@@ -140,7 +140,11 @@ func (s Store) Timeline(user uint64, id string, before uint64) ([]models.BotMess
 
 func enqueue(tx *gorm.DB, bot models.Bot, content, routineID string) (models.BotRun, error) {
 	run := models.BotRun{ID: uuid.NewString(), UserID: bot.UserID, BotID: bot.ID, RoutineID: routineID, Status: Queued}
-	message := models.BotMessage{UserID: bot.UserID, BotID: bot.ID, RunID: run.ID, Role: "user", Content: content}
+	messageType := models.MessageTypeNormal
+	if routineID != "" {
+		messageType = models.MessageTypeRoutine
+	}
+	message := models.BotMessage{Type: messageType, UserID: bot.UserID, BotID: bot.ID, RunID: run.ID, Role: "user", Content: content}
 	if err := tx.Create(&message).Error; err != nil {
 		return run, err
 	}
@@ -206,7 +210,7 @@ func saveAssistantReplies(tx *gorm.DB, run models.BotRun, contents []ReplySegmen
 		if strings.TrimSpace(segment.Content) == "" {
 			continue
 		}
-		if err := tx.Create(&models.BotMessage{UserID: run.UserID, BotID: run.BotID, RunID: run.ID, Role: "assistant", Content: segment.Content, CreatedAt: segment.CreatedAt}).Error; err != nil {
+		if err := tx.Create(&models.BotMessage{Type: models.MessageTypeNormal, UserID: run.UserID, BotID: run.BotID, RunID: run.ID, Role: "assistant", Content: segment.Content, CreatedAt: segment.CreatedAt}).Error; err != nil {
 			return err
 		}
 	}

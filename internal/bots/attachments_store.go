@@ -38,7 +38,7 @@ func (s Store) EnqueueWithAttachments(user uint64, id, content string, files []m
 		switch {
 		case err == nil:
 			// A message sent while the Bot is working is delivered into the active run.
-			message := models.BotMessage{UserID: user, BotID: id, RunID: active.ID, Role: "user", Content: content}
+			message := models.BotMessage{Type: models.MessageTypeNormal, UserID: user, BotID: id, RunID: active.ID, Role: "user", Content: content}
 			if err := tx.Create(&message).Error; err != nil {
 				return err
 			}
@@ -148,7 +148,7 @@ func (s Store) PublishAttachment(run models.BotRun, item models.BotAttachment) e
 		if sent.Count >= attachments.MaxFiles || sent.Total+item.Size > attachments.MaxMessageSize {
 			return ErrInvalid
 		}
-		message := models.BotMessage{UserID: run.UserID, BotID: run.BotID, RunID: run.ID, Role: "assistant"}
+		message := models.BotMessage{Type: models.MessageTypeNormal, UserID: run.UserID, BotID: run.BotID, RunID: run.ID, Role: "assistant"}
 		if err := tx.Create(&message).Error; err != nil {
 			return err
 		}

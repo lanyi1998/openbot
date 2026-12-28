@@ -26,7 +26,10 @@ export interface ReplySegment {
   createdAt: number
 }
 
+export type MessageType = 'normal' | 'routine'
+
 export interface Message {
+  type?: MessageType
   id: string
   runId?: string
   role: 'user' | 'assistant' | 'event'
@@ -127,6 +130,7 @@ export interface ShareMeta {
 }
 
 export interface ShareMessage {
+  type?: MessageType
   turnId?: string
   id: string
   runId?: string
@@ -164,6 +168,7 @@ export interface GroupMember {
 }
 
 export interface GroupMessage {
+  type?: MessageType
   id: string
   groupId: string
   runId?: string

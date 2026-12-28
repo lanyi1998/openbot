@@ -102,7 +102,7 @@ func scheduleGroupRoutines(tx *gorm.DB, now time.Time) error {
 		if count > 0 {
 			continue
 		}
-		message := models.GroupMessage{UserID: routine.UserID, GroupID: routine.GroupID, SenderType: models.GroupSenderSystem, Content: "[Routine: " + routine.Name + "]\n" + routine.Prompt}
+		message := models.GroupMessage{Type: models.MessageTypeRoutine, UserID: routine.UserID, GroupID: routine.GroupID, SenderType: models.GroupSenderSystem, Content: "[Routine: " + routine.Name + "]\n" + routine.Prompt}
 		if err := tx.Create(&message).Error; err != nil {
 			return err
 		}

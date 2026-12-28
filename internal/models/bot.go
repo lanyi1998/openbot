@@ -19,7 +19,13 @@ type Bot struct {
 	PendingRun     *BotRun     `gorm:"-" json:"pendingRun,omitempty"`
 }
 
+const (
+	MessageTypeNormal  = "normal"
+	MessageTypeRoutine = "routine"
+)
+
 type BotMessage struct {
+	Type        string          `gorm:"size:32" json:"type"`
 	ID          uint64          `gorm:"primaryKey" json:"id"`
 	UserID      uint64          `gorm:"not null;index:idx_bot_message_scope,priority:1" json:"-"`
 	BotID       string          `gorm:"size:36;not null;index:idx_bot_message_scope,priority:2" json:"botId"`

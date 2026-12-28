@@ -1,5 +1,6 @@
 import { currentLocale, intlLocale, listSeparator, t } from './i18n'
 import type { Message, Routine } from './types'
+import { splitRoutineContent } from './routineMessage'
 
 export function formatTime(timestamp: number) {
   return new Intl.DateTimeFormat(intlLocale(), { hour: '2-digit', minute: '2-digit', hour12: false }).format(timestamp)
@@ -15,8 +16,9 @@ export function formatDate(timestamp: number) {
   return new Intl.DateTimeFormat(intlLocale(), { month: 'long', day: 'numeric' }).format(timestamp)
 }
 
-export function messagePreview(message?: Message) {
+export function messagePreview(message?: Pick<Message, 'type' | 'content' | 'attachments'>) {
   if (!message) return t('开始一段新对话')
+  if (message.type === 'routine') return [t('定时任务'), splitRoutineContent(message.content).name].join(' ').trim()
   return message.content.replace(/[*`#]/g, '').replace(/\s+/g, ' ').trim() || message.attachments?.map(({ name }) => name).join(listSeparator()) || t('新消息')
 }
 

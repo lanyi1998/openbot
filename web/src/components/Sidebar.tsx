@@ -37,7 +37,7 @@ export default function Sidebar({ open, onClose, onCreate, onCreateGroup, onWork
     const remote = group.lastMessage
     const latest = remote && (!local || remote.createdAt > local.createdAt) ? remote : local
     if (!latest) return t('开始群聊')
-    return latest.content.replace(/[*`#]/g, '').replace(/\s+/g, ' ').trim() || t('新消息')
+    return messagePreview(latest)
   }
   const filteredGroups = groups
     .filter((group) => `${group.name} ${group.description} ${groupPreview(group)}`.toLowerCase().includes(searchTerm))

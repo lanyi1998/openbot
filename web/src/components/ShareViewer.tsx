@@ -1,3 +1,4 @@
+import RoutineMessage from './RoutineMessage'
 import { groupTimeline, updateGroupTurns } from '../lib/groupTimeline'
 import { listSeparator, t } from '../lib/i18n'
 import { ArrowDown, Download, FileText, Image as ImageIcon, Lock, UsersRound } from 'lucide-react'
@@ -258,6 +259,9 @@ export default function ShareViewer({ token }: { token: string }) {
               const showDate = date !== lastDate
               lastDate = date
               const dateDivider = showDate ? <div className="date-divider"><span>{formatDate(message.createdAt)} {formatTime(message.createdAt)}</span></div> : null
+              if (message.type === 'routine') {
+                return <div key={message.id} className="conversation-entry">{dateDivider}<RoutineMessage content={message.content} /></div>
+              }
               if (isGroup && message.senderType === 'system' && !message.senderBotId) {
                 return <div key={message.id} className="conversation-entry">{dateDivider}<div className="conversation-event flex flex-wrap items-center justify-center gap-1.5"><span>{message.content}</span></div></div>
               }

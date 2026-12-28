@@ -116,6 +116,7 @@ export default {
     "例如：旅行规划助手": "e.g. Travel Planner",
     "例如：每日进度汇总": "e.g. Daily Progress Summary",
     "例行任务": "Scheduled tasks",
+    "定时任务": "Scheduled task",
     "保存": "Save",
     "保存 LLM": "Save LLM",
     "保存 MCP 服务失败": "Failed to save MCP service",

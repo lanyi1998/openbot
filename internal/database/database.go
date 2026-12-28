@@ -115,6 +115,9 @@ func autoMigrate() error {
 	if err := DB.AutoMigrate(models.Models...); err != nil {
 		return err
 	}
+	if err := backfillMessageTypes(DB); err != nil {
+		return err
+	}
 	if err := ensureAdminAccount(DB); err != nil {
 		return err
 	}
@@ -124,6 +127,19 @@ func autoMigrate() error {
 		return DB.Model(&account).Update("must_change_password", true).Error
 	}
 	return nil
+}
+
+func backfillMessageTypes(db *gorm.DB) error {
+	triggers := db.Model(&models.BotRun{}).Select("message_id").Where("routine_id <> ''")
+	if err := db.Model(&models.BotMessage{}).Where("type IS NULL OR type = ''").
+		Update("type", gorm.Expr("CASE WHEN role = ? AND id IN (?) THEN ? ELSE ? END",
+			"user", triggers, models.MessageTypeRoutine, models.MessageTypeNormal)).Error; err != nil {
+		return err
+	}
+	groupTriggers := db.Model(&models.GroupRun{}).Select("trigger_message_id").Where("routine_id <> ''")
+	return db.Model(&models.GroupMessage{}).Where("type IS NULL OR type = ''").
+		Update("type", gorm.Expr("CASE WHEN id IN (?) THEN ? ELSE ? END",
+			groupTriggers, models.MessageTypeRoutine, models.MessageTypeNormal)).Error
 }
 
 func Close() error {

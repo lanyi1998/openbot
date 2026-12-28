@@ -358,7 +358,7 @@ func (s *Scheduler) failGroupRun(run models.GroupRun, message, stage string, cau
 	result := s.Store.DB.Model(&models.GroupRun{}).Where("id = ? AND user_id = ? AND group_id = ? AND status IN ?", run.ID, run.UserID, run.GroupID, []string{Queued, Running}).
 		Updates(map[string]any{"status": Failed, "error": userMessage, "failure_stage": clip(failure.Stage, 80), "failure_detail": clip(failure.Detail, 1000), "finished_at": time.Now()})
 	if result.Error == nil && result.RowsAffected > 0 {
-		_ = s.Store.DB.Create(&models.GroupMessage{UserID: run.UserID, GroupID: run.GroupID, RunID: run.ID, SenderType: models.GroupSenderSystem, Content: userMessage}).Error
+		_ = s.Store.DB.Create(&models.GroupMessage{Type: models.MessageTypeNormal, UserID: run.UserID, GroupID: run.GroupID, RunID: run.ID, SenderType: models.GroupSenderSystem, Content: userMessage}).Error
 	}
 	s.groupStream().Finish(run.ID, Failed, userMessage)
 }
@@ -389,7 +389,7 @@ func (s *Scheduler) finalizeGroupRun(run models.GroupRun, status, stage string, 
 	}
 	result := s.Store.DB.Model(&models.GroupRun{}).Where("id = ? AND status = ?", run.ID, Running).Updates(updates)
 	if status == Failed && message != "" && result.Error == nil && result.RowsAffected > 0 {
-		_ = s.Store.DB.Create(&models.GroupMessage{UserID: run.UserID, GroupID: run.GroupID, RunID: run.ID, SenderType: models.GroupSenderSystem, Content: message}).Error
+		_ = s.Store.DB.Create(&models.GroupMessage{Type: models.MessageTypeNormal, UserID: run.UserID, GroupID: run.GroupID, RunID: run.ID, SenderType: models.GroupSenderSystem, Content: message}).Error
 	}
 	s.groupStream().Finish(run.ID, status, message)
 }

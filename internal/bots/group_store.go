@@ -357,7 +357,7 @@ func (s Store) EnqueueGroupMessageWithAttachments(user uint64, groupID, content 
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("user_id = ? AND id = ?", user, groupID).First(&group).Error; err != nil {
 			return err
 		}
-		message := models.GroupMessage{UserID: user, GroupID: groupID, SenderType: models.GroupSenderUser, Content: content}
+		message := models.GroupMessage{Type: models.MessageTypeNormal, UserID: user, GroupID: groupID, SenderType: models.GroupSenderUser, Content: content}
 		if err := tx.Create(&message).Error; err != nil {
 			return err
 		}
@@ -405,7 +405,7 @@ func (s Store) EnqueueGroupTask(user uint64, groupID, botID, botName, content st
 		}
 		// Group tasks are coordinator-only context. Visibility is always private so
 		// task instructions cannot leak to other group members.
-		message := models.GroupMessage{UserID: user, GroupID: groupID, SenderType: models.GroupSenderSystem, SenderBotID: botID, SenderName: strings.TrimSpace(botName), RecipientBotID: group.CoordinatorBotID, AudienceBotIDs: audienceValue([]string{group.CoordinatorBotID}), Visibility: models.GroupVisibilityInternal, Content: label}
+		message := models.GroupMessage{Type: models.MessageTypeNormal, UserID: user, GroupID: groupID, SenderType: models.GroupSenderSystem, SenderBotID: botID, SenderName: strings.TrimSpace(botName), RecipientBotID: group.CoordinatorBotID, AudienceBotIDs: audienceValue([]string{group.CoordinatorBotID}), Visibility: models.GroupVisibilityInternal, Content: label}
 		if err := tx.Create(&message).Error; err != nil {
 			return err
 		}
@@ -483,6 +483,9 @@ func (s Store) AppendGroupMessage(msg models.GroupMessage) (models.GroupMessage,
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return models.GroupMessage{}, false, err
 		}
+	}
+	if msg.Type == "" {
+		msg.Type = models.MessageTypeNormal
 	}
 	if err := s.DB.Create(&msg).Error; err != nil {
 		return models.GroupMessage{}, false, err

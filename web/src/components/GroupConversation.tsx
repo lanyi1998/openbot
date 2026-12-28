@@ -1,3 +1,4 @@
+import RoutineMessage from './RoutineMessage'
 import { groupTimeline } from '../lib/groupTimeline'
 import { listSeparator, t } from '../lib/i18n'
 import { Lock } from 'lucide-react'
@@ -87,10 +88,10 @@ export default function GroupConversation({ group, bots, messages, liveTurns, ge
             }
             const previous = timeline[index - 1]
             const dateBreak = !previous || message.createdAt - previous.createdAt > 30 * 60_000 || formatDate(previous.createdAt) !== formatDate(message.createdAt)
-            if (message.senderType === 'system' && !message.senderBotId) {
+            if (message.type === 'routine' || (message.senderType === 'system' && !message.senderBotId)) {
               return <div className="conversation-entry" key={message.id}>
                 {dateBreak && <div className="date-divider"><span>{formatDate(message.createdAt)} {formatTime(message.createdAt)}</span></div>}
-                <div className="conversation-event flex flex-wrap items-center justify-center gap-1.5"><span>{message.content}</span></div>
+                {message.type === 'routine' ? <RoutineMessage content={message.content} /> : <div className="conversation-event flex flex-wrap items-center justify-center gap-1.5"><span>{message.content}</span></div>}
               </div>
             }
             const isUser = message.senderType === 'user'

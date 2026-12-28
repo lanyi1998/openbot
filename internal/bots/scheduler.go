@@ -472,7 +472,7 @@ func (s *Scheduler) failWithUsage(run models.BotRun, message, stage string, caus
 			if err := saveAssistantReplies(tx, run, segments); err != nil {
 				return err
 			}
-			return tx.Create(&models.BotMessage{UserID: run.UserID, BotID: run.BotID, RunID: run.ID, Role: "event", Content: userMessage}).Error
+			return tx.Create(&models.BotMessage{Type: models.MessageTypeNormal, UserID: run.UserID, BotID: run.BotID, RunID: run.ID, Role: "event", Content: userMessage}).Error
 		})
 	})
 	if err != nil {

@@ -1,3 +1,4 @@
+import RoutineMessage from './RoutineMessage'
 import { t } from '../lib/i18n'
 import { ArrowDown, Clock3, Copy, Pencil, Sparkles } from 'lucide-react'
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -41,6 +42,8 @@ function MessageItem({ message, bot, onNotify, onMediaLoad, onResend, resendDisa
     const failure = message.content.includes('Run ID：')
     return <div className="conversation-event flex flex-wrap items-center justify-center gap-1.5"><span className={failure ? 'text-error' : undefined}>{label}</span>{task && <span className={`inline-flex items-center gap-1 ${failure ? 'text-error' : ''}`}><Clock3 size={12} />{task}</span>}</div>
   }
+
+  if (message.type === 'routine') return <RoutineMessage content={message.content} />
 
   const isUser = message.role === 'user'
   const imageOnly = !message.content && !!message.attachments?.length && message.attachments.every(isImageAttachment)

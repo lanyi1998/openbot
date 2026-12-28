@@ -36,6 +36,7 @@ type GroupMember struct {
 }
 
 type GroupMessage struct {
+	Type            string            `gorm:"size:32" json:"type"`
 	ID              uint64            `gorm:"primaryKey" json:"id"`
 	UserID          uint64            `gorm:"not null;index" json:"-"`
 	GroupID         string            `gorm:"size:36;not null;index" json:"groupId"`

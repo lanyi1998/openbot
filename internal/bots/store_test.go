@@ -34,6 +34,25 @@ func testStore(t *testing.T) Store {
 	return Store{DB: db}
 }
 
+func TestGroupRoutineMessageType(t *testing.T) {
+	store := testStore(t)
+	group := models.GroupChat{ID: "team", UserID: 10, Name: "Team"}
+	if err := store.DB.Create(&group).Error; err != nil {
+		t.Fatal(err)
+	}
+	routine := models.GroupRoutine{ID: "daily", UserID: group.UserID, GroupID: group.ID, Name: "Daily", Prompt: "Report", Enabled: true, IntervalMinutes: 5, NextRunAt: time.Now()}
+	if err := store.DB.Create(&routine).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Schedule(routine.NextRunAt.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	messages, err := store.GroupMessages(group.UserID, group.ID, 0)
+	if err != nil || len(messages) != 1 || messages[0].Type != models.MessageTypeRoutine {
+		t.Fatalf("unexpected scheduled group messages: %v %v", messages, err)
+	}
+}
+
 func TestTenantIsolationAndDurableRoutine(t *testing.T) {
 	store := testStore(t)
 	bot, err := store.Create(10, BotForm{Name: "Research"})
@@ -53,7 +72,7 @@ func TestTenantIsolationAndDurableRoutine(t *testing.T) {
 	if _, err := store.Enqueue(20, bot.ID, "cross tenant request"); !errors.Is(err, gorm.ErrRecordNotFound) {
 		t.Fatalf("cross tenant enqueue: %v", err)
 	}
-	run, err := store.Enqueue(10, bot.ID, "hello")
+	run, err := store.Enqueue(10, bot.ID, "[Routine: Daily]\nReport")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,6 +105,10 @@ func TestTenantIsolationAndDurableRoutine(t *testing.T) {
 	runs, err := store.Runs(10, bot.ID)
 	if err != nil || len(runs) != 2 {
 		t.Fatalf("routine duplicate: %v %v", runs, err)
+	}
+	messages, err := store.Timeline(10, bot.ID, 0)
+	if err != nil || len(messages) != 2 || messages[0].Type != models.MessageTypeNormal || messages[1].Type != models.MessageTypeRoutine {
+		t.Fatalf("unexpected message types: %v %v", messages, err)
 	}
 	if err := store.MarkDeleting(20, bot.ID); !errors.Is(err, gorm.ErrRecordNotFound) {
 		t.Fatalf("cross tenant delete: %v", err)
