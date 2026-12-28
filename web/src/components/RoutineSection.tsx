@@ -205,8 +205,8 @@ export default function RoutineSection({ target, title = t('例行任务'), empt
             <div className="flex items-center justify-between gap-2">
               <p className="min-w-0 flex-1 truncate text-[14px] font-semibold text-base-content/90">{routine.name}</p>
               <input type="checkbox" className="toggle toggle-sm toggle-primary shrink-0" checked={routine.enabled} disabled={!!toggling || !!deleting} onChange={(event) => void toggleRoutine(routine, event.target.checked)} aria-label={t("{0}定时任务 {1}", routine.enabled ? t('停用') : t('启用'), routine.name)} title={routine.enabled ? t('点击停用') : t('点击启用')} />
-              <button type="button" className="btn btn-ghost btn-xs shrink-0 gap-1 rounded-lg px-1.5 text-primary" disabled={!!toggling || !!deleting} onClick={() => openForm(routine)} aria-label={t('修改') + ' ' + routine.name}>
-                <Pencil size={13} />{t('修改')}
+              <button type="button" className="btn btn-ghost btn-circle btn-xs text-base-content/55 hover:text-primary" disabled={!!toggling || !!deleting} onClick={() => openForm(routine)} title={t('编辑定时任务')} aria-label={t('编辑定时任务') + ' ' + routine.name}>
+                <Pencil size={13} />
               </button>
               <button type="button" className="btn btn-ghost btn-circle btn-xs text-base-content/45 hover:text-error" disabled={!!deleting} onClick={() => void removeRoutine(routine)} title={t("删除定时任务")} aria-label={t("删除定时任务 {0}", routine.name)}>{deleting === routine.id ? <span className="loading loading-spinner loading-xs" /> : <Trash2 size={13} />}</button>
             </div>
