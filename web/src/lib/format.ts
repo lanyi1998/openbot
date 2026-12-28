@@ -33,6 +33,12 @@ export function formatFileSize(bytes: number) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
+export function splitRoutineCron(cron: string) {
+  const value = cron.trim()
+  const match = value.match(/^(?:CRON_TZ|TZ)=(\S+)\s+/)
+  return { expression: match ? value.slice(match[0].length) : value, zone: match?.[1] ?? 'UTC' }
+}
+
 export function formatRoutineSchedule(routine: Pick<Routine, 'cron' | 'intervalMinutes'>) {
   if (!routine.cron?.trim()) {
     const minutes = routine.intervalMinutes
@@ -41,13 +47,7 @@ export function formatRoutineSchedule(routine: Pick<Routine, 'cron' | 'intervalM
     if (minutes % 60 === 0) return t("每 {0} 小时", minutes / 60)
     return t("每 {0} 分钟", minutes)
   }
-  let expression = routine.cron.trim()
-  let zone = ''
-  const zoneMatch = expression.match(/^(?:CRON_TZ|TZ)=(\S+)\s+/)
-  if (zoneMatch) {
-    zone = zoneMatch[1]
-    expression = expression.slice(zoneMatch[0].length)
-  }
+  const { expression, zone } = splitRoutineCron(routine.cron)
   const suffix = zone ? (currentLocale() === 'zh' ? `（${zone}）` : ` (${zone})`) : ''
   const parts = expression.split(/\s+/)
   if (parts.length !== 5) return expression + suffix
@@ -66,9 +66,9 @@ export function formatRoutineSchedule(routine: Pick<Routine, 'cron' | 'intervalM
   return expression + suffix
 }
 
-export function formatNextRun(value?: string) {
+export function formatNextRun(value?: string, timeZone?: string) {
   if (!value) return ''
   const timestamp = Date.parse(value)
   if (Number.isNaN(timestamp)) return ''
-  return new Intl.DateTimeFormat(intlLocale(), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(timestamp)
+  return new Intl.DateTimeFormat(intlLocale(), { timeZone, month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(timestamp)
 }
