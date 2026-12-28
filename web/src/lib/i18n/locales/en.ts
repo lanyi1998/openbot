@@ -126,6 +126,7 @@ export default {
     "保存中…": "Saving…",
     "保存任务": "Save task",
     "保存修改": "Save changes",
+    "修改": "Edit",
     "保存失败，请检查模型配置": "Save failed. Please check the model configuration.",
     "保存失败，请重试": "Save failed, please try again",
     "保存并重发": "Save and resend",
