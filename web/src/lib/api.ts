@@ -51,6 +51,10 @@ export class ApiError extends Error {
 async function requestResponse(path: string, token?: string, options?: RequestInit): Promise<Response> {
   const headers = new Headers(options?.headers)
   if (token) headers.set('Authorization', `Bearer ${token}`)
+  if (token && options?.method === 'POST') {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+    if (zone) headers.set('X-Time-Zone', zone)
+  }
   if (options?.body && !(options.body instanceof FormData)) headers.set('Content-Type', 'application/json')
 
   let response: Response

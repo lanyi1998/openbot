@@ -17,7 +17,7 @@ func functionTool(name, description string, properties map[string]any, required 
 func routineTools() []llm.Tool {
 	return []llm.Tool{
 		functionTool("list_routines", "List this Bot's scheduled routines and their IDs.", map[string]any{}),
-		functionTool("save_routine", "Create or modify a recurring task requested by the user. Use five-field Cron with CRON_TZ for a timezone, or an interval in minutes. Supply the existing ID for changes.",
+		functionTool("save_routine", "Create or modify a recurring task requested by the user. Use five-field Cron in the user's local time or an interval in minutes. Only specify CRON_TZ if the user requests a specific timezone. Preserve the existing timezone when editing. Supply the existing ID for changes.",
 			map[string]any{
 				"id":              map[string]any{"type": "string"},
 				"name":            map[string]any{"type": "string"},

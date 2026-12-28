@@ -9,7 +9,7 @@ import (
 )
 
 var apiCORSMethods = []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodOptions}
-var apiCORSHeaders = []string{"Authorization", "Content-Type", "Accept", "Range", "Last-Event-ID"}
+var apiCORSHeaders = []string{"Authorization", "Content-Type", "Accept", "Range", "Last-Event-ID", "X-Time-Zone"}
 
 func publicAPIPath(path string) bool {
 	endpoint, ok := strings.CutPrefix(path, "/api/v1/")

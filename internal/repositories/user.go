@@ -80,6 +80,10 @@ func (r *UserRepository) Update(user *models.User) error {
 	return database.GetDB().Save(user).Error
 }
 
+func (r *UserRepository) UpdateTimeZone(id uint64, zone string) error {
+	return database.GetDB().Model(&models.User{}).Where("id = ?", id).Update("time_zone", zone).Error
+}
+
 func (r *UserRepository) UpdatePassword(id uint64, passwordHash string) error {
 	return database.GetDB().Model(&models.User{}).Where("id = ?", id).Update("password", passwordHash).Error
 }

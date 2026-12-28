@@ -34,6 +34,32 @@ func testStore(t *testing.T) Store {
 	return Store{DB: db}
 }
 
+func TestRoutineUserTimeZone(t *testing.T) {
+	store := testStore(t)
+	user := models.User{Email: "timezone@example.invalid", TimeZone: "Asia/Shanghai"}
+	if err := store.DB.Create(&user).Error; err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	for _, test := range []struct {
+		id, cron string
+		hour     int
+	}{
+		{"", "0 9 * * *", 1},
+		{"", "CRON_TZ=Asia/Tokyo 0 10 * * *", 1},
+		{"existing", "0 9 * * *", 9},
+	} {
+		expression, err := store.routineCron(user.ID, test.id, test.cron)
+		if err != nil {
+			t.Fatal(err)
+		}
+		next, err := nextRoutineTime(expression, 0, now)
+		if err != nil || !next.Equal(now.Add(time.Duration(test.hour)*time.Hour)) {
+			t.Fatalf("%s: unexpected next run %v, %v", expression, next, err)
+		}
+	}
+}
+
 func TestGroupRoutineMessageType(t *testing.T) {
 	store := testStore(t)
 	group := models.GroupChat{ID: "team", UserID: 10, Name: "Team"}

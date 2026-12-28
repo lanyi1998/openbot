@@ -6,6 +6,7 @@ import (
 
 // User 用户模型
 type User struct {
+	TimeZone  string    `gorm:"size:64" json:"-"`
 	ID        uint64    `gorm:"primarykey" json:"id"`
 	Username  string    `gorm:"size:50" json:"username"`
 	Email     string    `gorm:"uniqueIndex;size:100;not null" json:"email"`

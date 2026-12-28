@@ -23,15 +23,18 @@ func (s Store) GroupRoutines(user uint64, groupID string) ([]models.GroupRoutine
 
 func (s Store) SaveGroupRoutine(user uint64, groupID, routineID string, f RoutineForm) (models.GroupRoutine, error) {
 	f.Name, f.Prompt = strings.TrimSpace(f.Name), strings.TrimSpace(f.Prompt)
-	f.Cron = strings.TrimSpace(f.Cron)
 	if f.Name == "" || len([]rune(f.Name)) > 100 || f.Prompt == "" || len([]rune(f.Prompt)) > 8000 {
 		return models.GroupRoutine{}, ErrInvalid
 	}
-	next, err := nextRoutineTime(f.Cron, f.IntervalMinutes, time.Now())
+	expression, err := s.routineCron(user, routineID, f.Cron)
 	if err != nil {
 		return models.GroupRoutine{}, err
 	}
-	routine := models.GroupRoutine{ID: routineID, UserID: user, GroupID: groupID, Name: f.Name, Prompt: f.Prompt, Cron: f.Cron, IntervalMinutes: f.IntervalMinutes, Enabled: f.Enabled, NextRunAt: next}
+	next, err := nextRoutineTime(expression, f.IntervalMinutes, time.Now())
+	if err != nil {
+		return models.GroupRoutine{}, err
+	}
+	routine := models.GroupRoutine{ID: routineID, UserID: user, GroupID: groupID, Name: f.Name, Prompt: f.Prompt, Cron: expression, IntervalMinutes: f.IntervalMinutes, Enabled: f.Enabled, NextRunAt: next}
 	err = s.DB.Transaction(func(tx *gorm.DB) error {
 		var group models.GroupChat
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("user_id = ? AND id = ?", user, groupID).First(&group).Error; err != nil {
@@ -41,7 +44,7 @@ func (s Store) SaveGroupRoutine(user uint64, groupID, routineID string, f Routin
 			routine.ID = uuid.NewString()
 			return tx.Create(&routine).Error
 		}
-		result := tx.Model(&models.GroupRoutine{}).Where("user_id = ? AND group_id = ? AND id = ?", user, groupID, routineID).Updates(map[string]any{"name": f.Name, "prompt": f.Prompt, "cron": f.Cron, "interval_minutes": f.IntervalMinutes, "enabled": f.Enabled, "next_run_at": routine.NextRunAt})
+		result := tx.Model(&models.GroupRoutine{}).Where("user_id = ? AND group_id = ? AND id = ?", user, groupID, routineID).Updates(map[string]any{"name": f.Name, "prompt": f.Prompt, "cron": expression, "interval_minutes": f.IntervalMinutes, "enabled": f.Enabled, "next_run_at": routine.NextRunAt})
 		if result.Error != nil {
 			return result.Error
 		}

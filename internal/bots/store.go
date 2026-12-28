@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"time"
+	_ "time/tzdata"
 
 	"project/internal/models"
 
@@ -322,15 +323,18 @@ type RoutineForm struct {
 
 func (s Store) SaveRoutine(user uint64, id, routineID string, f RoutineForm) (models.BotRoutine, error) {
 	f.Name, f.Prompt = strings.TrimSpace(f.Name), strings.TrimSpace(f.Prompt)
-	f.Cron = strings.TrimSpace(f.Cron)
 	if f.Name == "" || len([]rune(f.Name)) > 100 || f.Prompt == "" || len([]rune(f.Prompt)) > 8000 {
 		return models.BotRoutine{}, ErrInvalid
 	}
-	next, err := nextRoutineTime(f.Cron, f.IntervalMinutes, time.Now())
+	expression, err := s.routineCron(user, routineID, f.Cron)
 	if err != nil {
 		return models.BotRoutine{}, err
 	}
-	routine := models.BotRoutine{ID: routineID, UserID: user, BotID: id, Name: f.Name, Prompt: f.Prompt, Cron: f.Cron, IntervalMinutes: f.IntervalMinutes, Enabled: f.Enabled, NextRunAt: next}
+	next, err := nextRoutineTime(expression, f.IntervalMinutes, time.Now())
+	if err != nil {
+		return models.BotRoutine{}, err
+	}
+	routine := models.BotRoutine{ID: routineID, UserID: user, BotID: id, Name: f.Name, Prompt: f.Prompt, Cron: expression, IntervalMinutes: f.IntervalMinutes, Enabled: f.Enabled, NextRunAt: next}
 	err = s.DB.Transaction(func(tx *gorm.DB) error {
 		if _, err := (Store{tx.Clauses(clause.Locking{Strength: "UPDATE"})}).Bot(user, id); err != nil {
 			return err
@@ -339,7 +343,7 @@ func (s Store) SaveRoutine(user uint64, id, routineID string, f RoutineForm) (mo
 			routine.ID = uuid.NewString()
 			return tx.Create(&routine).Error
 		}
-		result := tx.Model(&models.BotRoutine{}).Where("user_id = ? AND bot_id = ? AND id = ?", user, id, routineID).Updates(map[string]any{"name": f.Name, "prompt": f.Prompt, "cron": f.Cron, "interval_minutes": f.IntervalMinutes, "enabled": f.Enabled, "next_run_at": routine.NextRunAt})
+		result := tx.Model(&models.BotRoutine{}).Where("user_id = ? AND bot_id = ? AND id = ?", user, id, routineID).Updates(map[string]any{"name": f.Name, "prompt": f.Prompt, "cron": expression, "interval_minutes": f.IntervalMinutes, "enabled": f.Enabled, "next_run_at": routine.NextRunAt})
 		if result.Error != nil {
 			return result.Error
 		}
@@ -405,6 +409,28 @@ func (s Store) Schedule(now time.Time) error {
 		}
 		return scheduleGroupRoutines(tx, now)
 	})
+}
+
+// Pin new schedules to the user's zone. Existing unqualified schedules use UTC.
+func (s Store) routineCron(user uint64, routineID, expression string) (string, error) {
+	expression = strings.TrimSpace(expression)
+	if strings.HasPrefix(expression, "CRON_TZ=") || strings.HasPrefix(expression, "TZ=") {
+		if !strings.Contains(expression, " ") {
+			return "", ErrInvalid
+		}
+		return expression, nil
+	}
+	if expression == "" || routineID != "" {
+		return expression, nil
+	}
+	var account models.User
+	if err := s.DB.Select("time_zone").Where("id = ?", user).Find(&account).Error; err != nil {
+		return "", err
+	}
+	if account.TimeZone == "" {
+		return expression, nil
+	}
+	return "CRON_TZ=" + account.TimeZone + " " + expression, nil
 }
 
 func nextRoutineTime(expression string, interval int, now time.Time) (time.Time, error) {

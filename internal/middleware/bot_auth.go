@@ -3,6 +3,7 @@ package middleware
 import (
 	"net/http"
 	"strings"
+	"time"
 
 	"project/internal/config"
 	"project/internal/repositories"
@@ -23,10 +24,19 @@ func BotUser(c *gin.Context) {
 		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"code": 401, "msg": "Authentication required"})
 		return
 	}
-	user, err := repositories.NewUserRepository().GetByID(uint(claims.UserID))
+	users := repositories.NewUserRepository()
+	user, err := users.GetByID(uint(claims.UserID))
 	if err != nil || user.IsDelete {
 		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"code": 401, "msg": "Authentication required"})
 		return
+	}
+	if zone := c.GetHeader("X-Time-Zone"); c.Request.Method == http.MethodPost && zone != "" && zone != user.TimeZone && len(zone) <= 64 && zone != "Local" {
+		if _, err := time.LoadLocation(zone); err == nil {
+			if err := users.UpdateTimeZone(user.ID, zone); err != nil {
+				c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"code": 500, "msg": "Unable to save time zone"})
+				return
+			}
+		}
 	}
 	c.Header("Cache-Control", "private, no-store")
 	c.Set("user_id", claims.UserID)
