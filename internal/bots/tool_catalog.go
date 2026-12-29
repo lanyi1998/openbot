@@ -118,13 +118,15 @@ func (s *Scheduler) newToolCatalog(ctx context.Context, run models.BotRun) (*too
 		definitions = append(definitions, shellTools()...)
 	}
 	if _, ok := s.Runtime.(skillRuntime); ok {
+		skillParameters := map[string]any{"name": map[string]any{"type": "string"}, "content": map[string]any{"type": "string"}}
 		definitions = append(definitions,
 			functionTool("read_skill", "Read an installed Skill's SKILL.md or an accompanying text file within its directory.", map[string]any{
 				"name":  map[string]any{"type": "string"},
-				"scope": map[string]any{"type": "string", "enum": []string{"private", "shared"}},
+				"scope": map[string]any{"type": "string", "enum": []string{"private", "user", "shared"}},
 				"path":  map[string]any{"type": "string", "description": "Path relative to the Skill directory; defaults to SKILL.md"},
 			}, "name", "scope"),
-			functionTool("save_private_skill", "Create or update this Bot's private Skill instruction document for a confirmed repeatable workflow. Save instructions only; never store credentials.", map[string]any{"name": map[string]any{"type": "string"}, "content": map[string]any{"type": "string"}}, "name", "content"),
+			functionTool("save_private_skill", "Create or update this Bot's private Skill instruction document for a confirmed repeatable workflow. Save instructions only; never store credentials.", skillParameters, "name", "content"),
+			functionTool("save_user_skill", "Create or update a Skill shared by all Bots of this user for a confirmed repeatable workflow. Save instructions only; never store credentials.", skillParameters, "name", "content"),
 		)
 	}
 	for _, tool := range definitions {

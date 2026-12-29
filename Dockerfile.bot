@@ -51,8 +51,8 @@ RUN python --version && pip --version && uv --version && node --version && npm -
     && echo 'bot ALL=(ALL:ALL) NOPASSWD: ALL' > /etc/sudoers.d/bot \
     && chmod 0440 /etc/sudoers.d/bot && visudo -c \
     && echo 'export PATH="$HOME/.local/bin:$PATH"' > /etc/profile.d/openbot.sh \
-    && mkdir -p /skills/shared /skills/private /workspace/shared /workspace/private /workspace/deliverables \
-    && touch /skills/shared/.keep /skills/private/.keep /workspace/shared/.keep /workspace/private/.keep /workspace/deliverables/.keep \
+    && mkdir -p /skills/shared /skills/user /skills/private /workspace/shared /workspace/private /workspace/deliverables \
+    && touch /skills/shared/.keep /skills/user/.keep /skills/private/.keep /workspace/shared/.keep /workspace/private/.keep /workspace/deliverables/.keep \
     && chown -R 10001:10001 /skills /workspace
 COPY --from=builder /out/openbot-runtime /usr/local/bin/openbot-runtime
 ARG OPENBOT_RUNTIME_VERSION

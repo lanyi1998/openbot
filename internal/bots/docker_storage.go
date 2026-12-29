@@ -29,6 +29,7 @@ type botStorage struct {
 	sharedWorkspace  string
 	privateWorkspace string
 	deliverables     string
+	userSkills       string
 	privateSkills    string
 }
 
@@ -49,6 +50,7 @@ func storageForBot(bot models.Bot) (botStorage, error) {
 		sharedWorkspace:  path.Join(userDir, "workspace"),
 		privateWorkspace: path.Join(botDir, "workspace"),
 		deliverables:     path.Join(botDir, "deliverables"),
+		userSkills:       path.Join(userDir, "skills"),
 		privateSkills:    path.Join(botDir, "skills"),
 	}, nil
 }
@@ -80,6 +82,7 @@ func controlStorageSources(mounts []container.MountPoint) (string, string, error
 func (s botStorage) mounts(dataSource, sharedSkillsSource string) []mount.Mount {
 	mounts := []mount.Mount{
 		{Type: mount.TypeBind, Source: sharedSkillsSource, Target: "/skills/shared", ReadOnly: true},
+		{Type: mount.TypeBind, Source: path.Join(dataSource, s.userSkills), Target: "/skills/user"},
 		{Type: mount.TypeBind, Source: path.Join(dataSource, s.privateSkills), Target: "/skills/private"},
 		{Type: mount.TypeBind, Source: path.Join(dataSource, s.sharedWorkspace), Target: "/workspace/shared"},
 		{Type: mount.TypeBind, Source: path.Join(dataSource, s.privateWorkspace), Target: "/workspace/private"},
@@ -159,7 +162,7 @@ func (s botStorage) prepareWithOwner(root *os.Root, uid, gid *int) error {
 			return err
 		}
 	}
-	writable := []string{s.sharedWorkspace, s.privateWorkspace, s.deliverables, s.privateSkills}
+	writable := []string{s.sharedWorkspace, s.privateWorkspace, s.deliverables, s.privateSkills, s.userSkills}
 	// The Bot image runs as a non-root user. Set ownership on the writable
 	// mount directories while keeping their parent directories private.
 	for _, name := range writable {

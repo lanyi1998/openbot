@@ -540,7 +540,7 @@ func (d *DockerRuntime) ReadSkill(ctx context.Context, bot models.Bot, scope, na
 	return output.String(), err
 }
 
-func (d *DockerRuntime) SaveSkill(ctx context.Context, bot models.Bot, name, content string) error {
+func (d *DockerRuntime) SaveSkill(ctx context.Context, bot models.Bot, scope, name, content string) error {
 	exists, err := d.inspectContainer(ctx, bot)
 	if err != nil {
 		return err
@@ -548,7 +548,7 @@ func (d *DockerRuntime) SaveSkill(ctx context.Context, bot models.Bot, name, con
 	if !exists {
 		return errors.New("Bot container unavailable")
 	}
-	request := map[string]string{"name": name, "content": content}
+	request := map[string]string{"scope": scope, "name": name, "content": content}
 	return d.execRuntime(ctx, d.containerName(bot), []string{"/usr/local/bin/openbot-runtime", "--save-skill"}, request, io.Discard)
 }
 

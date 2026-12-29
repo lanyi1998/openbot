@@ -58,6 +58,8 @@ func botFilesAt(dataRoot string, bot models.Bot, scope string) (FileManager, err
 		name = storage.privateWorkspace
 	case "deliverables":
 		name = storage.deliverables
+	case "user-skills":
+		name = storage.userSkills
 	case "skills":
 		name = storage.privateSkills
 	default:

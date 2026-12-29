@@ -27,7 +27,7 @@ type streamModel interface {
 
 type skillRuntime interface {
 	ReadSkill(context.Context, models.Bot, string, string, string) (string, error)
-	SaveSkill(context.Context, models.Bot, string, string) error
+	SaveSkill(context.Context, models.Bot, string, string, string) error
 }
 
 type toolPreference interface{ ToolsEnabled() bool }
@@ -528,7 +528,7 @@ func (s *Scheduler) callTool(ctx context.Context, run models.BotRun, tools mcpre
 		}
 		return result, err
 	}
-	if call.Function.Name == "read_skill" || call.Function.Name == "save_private_skill" {
+	if call.Function.Name == "read_skill" || call.Function.Name == "save_private_skill" || call.Function.Name == "save_user_skill" {
 		runtime, ok := s.Runtime.(skillRuntime)
 		if !ok {
 			return "", ErrInvalid
@@ -549,7 +549,10 @@ func (s *Scheduler) callTool(ctx context.Context, run models.BotRun, tools mcpre
 		if call.Function.Name == "read_skill" {
 			return runtime.ReadSkill(ctx, bot, arguments.Scope, arguments.Name, arguments.Path)
 		}
-		return "Private Skill saved.", runtime.SaveSkill(ctx, bot, arguments.Name, arguments.Content)
+		if call.Function.Name == "save_user_skill" {
+			return "User Skill saved.", runtime.SaveSkill(ctx, bot, "user", arguments.Name, arguments.Content)
+		}
+		return "Private Skill saved.", runtime.SaveSkill(ctx, bot, "private", arguments.Name, arguments.Content)
 	}
 	if s.MCP == nil {
 		return "", ErrInvalid

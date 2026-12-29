@@ -11,6 +11,7 @@ import (
 )
 
 var privateSkills = skills.Store{Path: "/skills/private"}
+var userSkills = skills.Store{Path: "/skills/user"}
 var sharedSkills = skills.Store{Path: "/skills/shared"}
 
 func loadSkills() []string {
@@ -19,7 +20,7 @@ func loadSkills() []string {
 	for _, source := range []struct {
 		scope string
 		store skills.Store
-	}{{"private", privateSkills}, {"shared", sharedSkills}} {
+	}{{"private", privateSkills}, {"user", userSkills}, {"shared", sharedSkills}} {
 		names, err := source.store.List()
 		if err != nil {
 			continue
@@ -42,6 +43,17 @@ func loadSkills() []string {
 	return result
 }
 
+func saveSkill(scope, name, content string) error {
+	switch scope {
+	case "", "private":
+		return privateSkills.Save(name, content)
+	case "user":
+		return userSkills.Save(name, content)
+	default:
+		return skills.ErrInvalid
+	}
+}
+
 func skillCommand(command string) error {
 	var request struct {
 		Name    string `json:"name"`
@@ -54,10 +66,12 @@ func skillCommand(command string) error {
 	}
 	switch command {
 	case "--save-skill":
-		return privateSkills.Save(request.Name, request.Content)
+		return saveSkill(request.Scope, request.Name, request.Content)
 	case "--read-skill":
 		store := privateSkills
-		if request.Scope == "shared" {
+		if request.Scope == "user" {
+			store = userSkills
+		} else if request.Scope == "shared" {
 			store = sharedSkills
 		} else if request.Scope != "" && request.Scope != "private" {
 			return skills.ErrInvalid

@@ -35,6 +35,7 @@ func TestBotStorageBindMounts(t *testing.T) {
 	}
 	mounts := storage.mounts(dataSource, skillsSource)
 	expected := map[string]string{
+		"/skills/user":            path.Join(data, "runtime/users/42/skills"),
 		"/skills/shared":          skills,
 		"/workspace/shared":       path.Join(data, "runtime/users/42/workspace"),
 		"/workspace/private":      path.Join(data, "runtime/users/42/bots", bot.ID, "workspace"),
@@ -89,7 +90,10 @@ func TestBotStorageDirectoryLifecycle(t *testing.T) {
 	if first.sharedWorkspace != second.sharedWorkspace || first.sharedWorkspace == other.sharedWorkspace || first.botDir == second.botDir {
 		t.Fatal("unexpected Bot or user directory isolation")
 	}
-	keep := []string{path.Join(first.sharedWorkspace, "shared.txt"), path.Join(second.privateWorkspace, "other-bot.txt"), path.Join(other.privateSkills, "other-user.txt")}
+	if first.userSkills != second.userSkills || first.userSkills == other.userSkills {
+		t.Fatal("unexpected user Skill directory isolation")
+	}
+	keep := []string{path.Join(first.userSkills, "user.txt"), path.Join(first.sharedWorkspace, "shared.txt"), path.Join(second.privateWorkspace, "other-bot.txt"), path.Join(other.privateSkills, "other-user.txt")}
 	private := path.Join(first.privateWorkspace, "private.txt")
 	for _, name := range append(keep, private) {
 		if err := root.WriteFile(name, []byte("data"), 0600); err != nil {
