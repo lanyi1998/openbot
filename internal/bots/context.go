@@ -22,7 +22,10 @@ type contextPreference interface{ ContextBudget() int }
 
 var ErrContextBudget = errors.New("conversation context budget exceeded")
 
+const stoppedTurnNote = "\n[The user stopped this task. Do not resume it unless requested.]"
+
 type transcriptEntry struct {
+	Status    string
 	ID        uint64
 	Role      string
 	Content   string
@@ -31,9 +34,9 @@ type transcriptEntry struct {
 
 func (s Store) history(bot models.Bot, run models.BotRun) *gorm.DB {
 	return s.DB.Table("bot_messages AS m").
-		Select("m.id, m.role, m.content, r.message_id").
+		Select("m.id, m.role, m.content, r.message_id, r.status").
 		Joins("JOIN bot_runs AS r ON r.id = m.run_id AND r.user_id = m.user_id AND r.bot_id = m.bot_id").
-		Where("m.user_id = ? AND m.bot_id = ? AND r.message_id > ? AND r.message_id < ? AND r.status = ? AND m.role IN ?", bot.UserID, bot.ID, bot.SummaryThrough, run.MessageID, Completed, []string{"user", "assistant"})
+		Where("m.user_id = ? AND m.bot_id = ? AND r.message_id > ? AND r.message_id < ? AND r.status IN ? AND m.role IN ?", bot.UserID, bot.ID, bot.SummaryThrough, run.MessageID, []string{Completed, Cancelled}, []string{"user", "assistant"})
 }
 
 func (s Store) historyBatch(bot models.Bot, run models.BotRun, cutoff uint64, newest bool) ([]transcriptEntry, error) {
@@ -44,7 +47,7 @@ func (s Store) historyBatch(bot models.Bot, run models.BotRun, cutoff uint64, ne
 		messageOrder = "r.message_id DESC, m.id DESC"
 	}
 	ids := s.DB.Model(&models.BotRun{}).Select("message_id").
-		Where("user_id = ? AND bot_id = ? AND status = ? AND message_id > ? AND message_id < ?", bot.UserID, bot.ID, Completed, bot.SummaryThrough, cutoff).
+		Where("user_id = ? AND bot_id = ? AND status IN ? AND message_id > ? AND message_id < ?", bot.UserID, bot.ID, []string{Completed, Cancelled}, bot.SummaryThrough, cutoff).
 		Order(order).Limit(8)
 	var rows []transcriptEntry
 	if err := s.history(bot, run).Where("r.message_id IN (?)", ids).Order(messageOrder).Scan(&rows).Error; err != nil {
@@ -60,6 +63,14 @@ func (s Store) historyBatch(bot models.Bot, run models.BotRun, cutoff uint64, ne
 	}
 	for i := range rows {
 		rows[i].Content += attachmentReferences(files[rows[i].ID])
+		// Mark the final visible message once, including stops before the first reply.
+		last := i + 1
+		if newest {
+			last = i - 1
+		}
+		if rows[i].Status == Cancelled && (last < 0 || last >= len(rows) || rows[last].MessageID != rows[i].MessageID) {
+			rows[i].Content += stoppedTurnNote
+		}
 	}
 	return rows, nil
 }

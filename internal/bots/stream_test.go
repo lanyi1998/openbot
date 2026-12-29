@@ -125,6 +125,29 @@ func TestTerminalRunPreservesVisibleText(t *testing.T) {
 			if err != nil || len(messages) < 2 || messages[1].Role != "assistant" || messages[1].Content != text {
 				t.Fatalf("persisted messages: %+v, %v", messages, err)
 			}
+			next, err := store.Enqueue(bot.UserID, bot.ID, "Discuss the plan first")
+			if err != nil {
+				t.Fatal(err)
+			}
+			history, _, err := store.context(context.Background(), &budgetModel{}, bot, next, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if status == Failed {
+				if len(history) != 2 {
+					t.Fatalf("failed run in context: %+v", history)
+				}
+				return
+			}
+			if len(history) != 4 || history[1].Role != "user" || history[1].Content != "Please check" ||
+				history[2].Role != "assistant" || history[2].Content != text+stoppedTurnNote ||
+				history[3].Content != "Discuss the plan first" {
+				t.Fatalf("unexpected context after stop: %+v", history)
+			}
+			older, err := store.historyBatch(bot, next, next.MessageID, false)
+			if err != nil || len(older) != 2 || older[0].Content != history[1].Content || older[1].Content != history[2].Content {
+				t.Fatalf("unexpected summary input after stop: %+v, %v", older, err)
+			}
 		})
 	}
 }
