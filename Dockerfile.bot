@@ -1,4 +1,4 @@
-ARG OPENBOT_RUNTIME_VERSION=1.0.4
+ARG OPENBOT_RUNTIME_VERSION=1.0.5
 FROM golang:1.26-alpine AS builder
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -28,6 +28,18 @@ RUN chmod 0644 /etc/apt/keyrings/nodesource.asc \
     && apt-get install -y --no-install-recommends 'nodejs=22.*' \
     && rm -rf /var/lib/apt/lists/*
 
+ARG TARGETARCH
+RUN set -eu; \
+    case "$TARGETARCH" in \
+        amd64) arch=x86_64; checksum=508514408465f03578b36d2c57e7ad5bbcfd023193931d7524a3a36664a2128b ;; \
+        arm64) arch=aarch64; checksum=2045bb610f8c6829866a5f89f5e0e91606c3612c66533ff93c7eebbf36c1815f ;; \
+        *) echo "Unsupported Himalaya architecture: $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL --retry 3 "https://github.com/pimalaya/himalaya/releases/download/v3.0.0/himalaya.${arch}-linux.tgz" -o /tmp/himalaya.tgz; \
+    echo "$checksum  /tmp/himalaya.tgz" | sha256sum -c -; \
+    tar -xzf /tmp/himalaya.tgz -C /usr/local/bin himalaya; \
+    rm /tmp/himalaya.tgz
+
 COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /uvx /usr/local/bin/
 RUN --mount=type=cache,target=/root/.npm \
     npm install -g --no-audit --no-fund agent-browser@0.45.1 \
@@ -51,4 +63,5 @@ ENV AGENT_BROWSER_EXECUTABLE_PATH=/usr/bin/chromium \
     AGENT_BROWSER_MAX_OUTPUT=12000 \
     AGENT_BROWSER_MAX_SESSIONS=1
 USER 10001:10001
+RUN himalaya --version
 ENTRYPOINT ["/usr/local/bin/openbot-runtime"]

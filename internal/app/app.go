@@ -12,6 +12,7 @@ import (
 	"project/internal/mcpregistry"
 	"project/internal/router"
 	"project/internal/seed"
+	"project/internal/skills"
 	"project/pkg/logger"
 
 	"github.com/gin-gonic/gin"
@@ -26,6 +27,9 @@ func Run() {
 	initLogger(cfg.Log.Level)
 	defer logger.Logger.Sync()
 	connectDatabase()
+	if err := skills.InstallHimalaya(); err != nil {
+		logger.Logger.Warn("Failed to install Himalaya Skill", zap.Error(err))
+	}
 	logger.Logger.Info("Config loaded",
 		zap.String("env", config.GetEnv()),
 		zap.Int("server_port", cfg.Server.Port),

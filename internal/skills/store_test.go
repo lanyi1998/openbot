@@ -7,6 +7,52 @@ import (
 	"testing"
 )
 
+func TestInstallHimalaya(t *testing.T) {
+	for _, state := range []string{"new", "custom", "disabled", "deleted"} {
+		t.Run(state, func(t *testing.T) {
+			t.Setenv("OPENBOT_SKILLS_DIR", t.TempDir())
+			t.Setenv("OPENBOT_SKILLS_DISABLED_DIR", t.TempDir())
+			shared := Store{Path: SharedDir()}
+			disabled := Store{Path: DisabledDir()}
+			switch state {
+			case "custom":
+				if err := shared.Create("himalaya", "custom"); err != nil {
+					t.Fatal(err)
+				}
+			case "disabled":
+				if err := disabled.Create("himalaya", "disabled"); err != nil {
+					t.Fatal(err)
+				}
+			case "deleted":
+				if err := InstallHimalaya(); err != nil {
+					t.Fatal(err)
+				}
+				if err := shared.Delete("himalaya"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := InstallHimalaya(); err != nil {
+				t.Fatal(err)
+			}
+			content, err := shared.Read("himalaya", 2400)
+			switch state {
+			case "new":
+				if err != nil || content == "" || content != himalayaSkill {
+					t.Fatalf("incomplete runtime Skill: %d bytes, %v", len(content), err)
+				}
+			case "custom":
+				if err != nil || content != "custom" {
+					t.Fatalf("custom Skill changed: %v", err)
+				}
+			default:
+				if names, err := shared.List(); err != nil || len(names) != 0 {
+					t.Fatalf("unexpected shared Skills: %v, %v", names, err)
+				}
+			}
+		})
+	}
+}
+
 func TestSkillStoreConfinesManifestOperations(t *testing.T) {
 	root := t.TempDir()
 	store := Store{Path: filepath.Join(root, "skills")}
