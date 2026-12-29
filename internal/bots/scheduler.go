@@ -177,10 +177,30 @@ func (s *Scheduler) loop(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 		case <-s.wake:
-		case <-ticker.C:
+		case now := <-ticker.C:
+			if recovered {
+				// Idle containers share the existing worker budget with active runs.
+				s.mu.Lock()
+				limit := max(0, s.MaxWorkers-s.activeCountLocked())
+				s.mu.Unlock()
+				s.reapPaused(ctx, now, limit)
+			}
 		}
 	}
 	s.wg.Wait()
+	cleanup, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	s.reapPaused(cleanup, time.Now(), 0)
+}
+
+func (s *Scheduler) reapPaused(ctx context.Context, now time.Time, limit int) {
+	if runtime, ok := s.Runtime.(interface {
+		reapPaused(context.Context, time.Time, int) error
+	}); ok {
+		if err := runtime.reapPaused(ctx, now, limit); err != nil && ctx.Err() == nil {
+			log.Printf("OpenBot paused container cleanup: %v", err)
+		}
+	}
 }
 
 func (s *Scheduler) dispatch(ctx context.Context, imageReady bool) {
@@ -431,7 +451,7 @@ func (s *Scheduler) release(botID string) {
 func (s *Scheduler) executeContainer(ctx context.Context, bot models.Bot, run models.BotRun, token string) {
 	defer s.release(bot.ID)
 
-	err := s.Runtime.Run(ctx, bot, Bootstrap{URL: "/api/v1/internal/runs/" + run.ID + "/execute", Token: token})
+	err := s.Runtime.Run(ctx, bot, Bootstrap{Session: containerSession("", run.RoutineID, run.ID), URL: "/api/v1/internal/runs/" + run.ID + "/execute", Token: token})
 	if err != nil {
 		if errors.Is(err, ErrCleanupPending) {
 			s.mu.Lock()

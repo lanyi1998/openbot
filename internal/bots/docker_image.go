@@ -380,7 +380,12 @@ func (d *DockerRuntime) upgradeRuntimeContainers(ctx context.Context, imageID st
 		if _, err := strconv.ParseUint(item.Labels[ownerLabel], 10, 64); err != nil {
 			return stageError("Docker runtime image upgrade", "Bot container has invalid ownership labels", err)
 		}
-		if item.State == container.StateRunning || item.State == container.StatePaused || item.State == container.StateRestarting {
+		if item.State == container.StatePaused {
+			if err := d.stop(ctx, item.ID); err != nil {
+				return operationError("Docker runtime image upgrade", "Stop paused Bot container", err)
+			}
+			d.paused.Delete(strings.TrimPrefix(name, d.namespace()+"-bot-"))
+		} else if item.State == container.StateRunning || item.State == container.StateRestarting {
 			return stageError("Docker runtime image upgrade", "Waiting for the previous Bot container to stop", ErrCleanupPending)
 		}
 		if item.ImageID != "" {

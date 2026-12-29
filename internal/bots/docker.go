@@ -28,6 +28,7 @@ import (
 
 type Bootstrap struct {
 	URL, Token, FileToken string
+	Session               string // Control-side only, never passed to the container.
 }
 
 func (boot Bootstrap) execEnv() []string {
@@ -55,7 +56,8 @@ type DockerRuntime struct {
 	ImageBuildRoot   string
 	imageBuilder     runtimeImageBuilder
 	provision        sync.Mutex
-	activeContainers sync.Map // Bot ID -> channel closed once its container has stopped
+	activeContainers sync.Map // Bot ID -> channel closed when the turn releases ownership
+	paused           sync.Map // Bot ID -> pausedBot
 	imageMu          sync.RWMutex
 	imageStatus      RuntimeCheck
 	imageMaintenance sync.Mutex
@@ -268,35 +270,28 @@ func (d *DockerRuntime) ensureNetwork(ctx context.Context, bot models.Bot, contr
 	return name, nil
 }
 
-func (d *DockerRuntime) prepare(ctx context.Context, bot models.Bot) error {
-	return d.prepareForImage(ctx, bot, "")
-}
-
-func (d *DockerRuntime) prepareForImage(ctx context.Context, bot models.Bot, expectedImage string) error {
+func (d *DockerRuntime) prepare(ctx context.Context, bot models.Bot, session string) (preparedBot, error) {
 	// Host workspaces and Docker networks are shared by a user's Bots.
 	d.provision.Lock()
 	defer d.provision.Unlock()
 	storage, err := storageForBot(bot)
 	if err != nil {
-		return operationError("Docker bind mount", "Resolve Bot storage paths", err)
+		return preparedBot{}, operationError("Docker bind mount", "Resolve Bot storage paths", err)
 	}
 	var control client.ContainerInspectResult
 	if !d.HostMode {
 		control, err = d.checkControl(ctx)
 		if err != nil {
-			return err
+			return preparedBot{}, err
 		}
 	}
 	image, err := d.checkImage(ctx)
 	if err != nil {
-		return err
-	}
-	if expectedImage != "" && image.ID != expectedImage {
-		return stageError("Docker runtime image upgrade", "Runtime image changed during container upgrade", ErrConflict)
+		return preparedBot{}, err
 	}
 	dataSource, sharedSkillsSource, err := d.storageSources(control)
 	if err != nil {
-		return operationError("Docker bind mount", "Resolve host storage paths", err)
+		return preparedBot{}, operationError("Docker bind mount", "Resolve host storage paths", err)
 	}
 	mounts := storage.mounts(dataSource, sharedSkillsSource)
 	dataRoot := controlDataPath
@@ -305,20 +300,26 @@ func (d *DockerRuntime) prepareForImage(ctx context.Context, bot models.Bot, exp
 	}
 	root, err := os.OpenRoot(dataRoot)
 	if err != nil {
-		return operationError("Docker bind mount", "Open control data directory", err)
+		return preparedBot{}, operationError("Docker bind mount", "Open control data directory", err)
 	}
 	defer root.Close()
 	actual, err := d.botContainer(ctx, bot)
 	if err != nil {
-		return operationError("Docker container", "Inspect Bot container", err)
+		return preparedBot{}, operationError("Docker container", "Inspect Bot container", err)
 	}
-	memory := int64(d.MemoryMB) << 20
-	if memory <= 0 {
-		memory = 512 << 20
-	}
+	memory := d.memoryLimit()
 	pids := int64(512)
-	if actual != nil && actual.State != nil && actual.State.Running {
-		return stageError("Docker container cleanup", "Previous Bot container is still running", ErrCleanupPending)
+	resume := false
+	if actual != nil && actual.State != nil && actual.State.Paused {
+		value, ok := d.paused.Load(bot.ID)
+		resume = ok && actual.Image == image.ID && value.(pausedBot).matches(actual.ID, session, time.Now())
+		if !resume {
+			if err := d.stop(ctx, actual.ID); err != nil {
+				return preparedBot{}, stageError("Docker container cleanup", "Cannot stop paused Bot container", errors.Join(ErrCleanupPending, err))
+			}
+		}
+	} else if actual != nil && actual.State != nil && actual.State.Running {
+		return preparedBot{}, stageError("Docker container cleanup", "Previous Bot container is still running", ErrCleanupPending)
 	}
 	var prepareErr error
 	if d.HostMode {
@@ -327,11 +328,11 @@ func (d *DockerRuntime) prepareForImage(ctx context.Context, bot models.Bot, exp
 		prepareErr = storage.prepare(root, botUID, botGID)
 	}
 	if prepareErr != nil {
-		return operationError("Docker bind mount", "Prepare Bot directories", prepareErr)
+		return preparedBot{}, operationError("Docker bind mount", "Prepare Bot directories", prepareErr)
 	}
 	netName, err := d.ensureNetwork(ctx, bot, control)
 	if err != nil {
-		return operationError("Docker network", "Prepare Bot network", err)
+		return preparedBot{}, operationError("Docker network", "Prepare Bot network", err)
 	}
 	var extraHosts []string
 	if d.HostMode {
@@ -344,25 +345,25 @@ func (d *DockerRuntime) prepareForImage(ctx context.Context, bot models.Bot, exp
 		host := actual.HostConfig
 		if host == nil || host.ReadonlyRootfs || !sameMounts(actual.Mounts, mounts) ||
 			(d.HostMode && !slices.Contains(host.ExtraHosts, extraHosts[0])) {
-			return stageError("Docker container", "Bot storage or host configuration changed; upgrade the runtime image before reusing this container", ErrConflict)
+			return preparedBot{}, stageError("Docker container", "Bot storage or host configuration changed; upgrade the runtime image before reusing this container", ErrConflict)
 		}
 		if host.Memory != memory || host.PidsLimit == nil || *host.PidsLimit != pids || host.NanoCPUs != resources.NanoCPUs {
 			if _, err := d.Client.ContainerUpdate(ctx, actual.ID, client.ContainerUpdateOptions{Resources: &resources}); err != nil {
-				return operationError("Docker container", "Update Bot resource limits", err)
+				return preparedBot{}, operationError("Docker container", "Update Bot resource limits", err)
 			}
 		}
-		return nil
+		return preparedBot{id: actual.ID, resume: resume}, nil
 	}
 	if actual != nil {
 		if err := d.removeContainer(ctx, actual.ID); err != nil {
-			return operationError("Docker container", "Replace previous runtime image", err)
+			return preparedBot{}, operationError("Docker container", "Replace previous runtime image", err)
 		}
 	}
 	tmpfs := "rw,nosuid,nodev,size=64m"
 	if memory >= 1024<<20 {
 		tmpfs = "rw,nosuid,nodev,size=256m"
 	}
-	_, err = d.Client.ContainerCreate(ctx, client.ContainerCreateOptions{
+	created, err := d.Client.ContainerCreate(ctx, client.ContainerCreateOptions{
 		Name:   d.containerName(bot),
 		Config: &container.Config{Image: image.ID, Cmd: []string{"--idle"}, User: fmt.Sprintf("%d:%d", botUID, botGID), Labels: labels(owner(bot))},
 		HostConfig: &container.HostConfig{
@@ -374,9 +375,9 @@ func (d *DockerRuntime) prepareForImage(ctx context.Context, bot models.Bot, exp
 		NetworkingConfig: &network.NetworkingConfig{EndpointsConfig: map[string]*network.EndpointSettings{netName: {}}},
 	})
 	if err != nil {
-		return operationError("Docker container", "Create Bot container", err)
+		return preparedBot{}, operationError("Docker container", "Create Bot container", err)
 	}
-	return nil
+	return preparedBot{id: created.ID}, nil
 }
 
 func (d *DockerRuntime) stop(ctx context.Context, name string) error {
@@ -389,7 +390,7 @@ func (d *DockerRuntime) stop(ctx context.Context, name string) error {
 }
 
 // Private runs and group turns can target the same Bot concurrently. Only
-// one run may own its container from preparation through the final stop.
+// one run may own its container through preparation, execution and cleanup.
 func (d *DockerRuntime) acquireBot(ctx context.Context, id string) (func(), error) {
 	done := make(chan struct{})
 	for {
@@ -398,10 +399,7 @@ func (d *DockerRuntime) acquireBot(ctx context.Context, id string) (func(), erro
 		}
 		active, busy := d.activeContainers.LoadOrStore(id, done)
 		if !busy {
-			return func() {
-				d.activeContainers.Delete(id)
-				close(done)
-			}, nil
+			return func() { d.releaseBot(id, done) }, nil
 		}
 		select {
 		case <-ctx.Done():
@@ -411,32 +409,44 @@ func (d *DockerRuntime) acquireBot(ctx context.Context, id string) (func(), erro
 	}
 }
 
+func (d *DockerRuntime) releaseBot(id string, done chan struct{}) {
+	d.activeContainers.Delete(id)
+	close(done)
+}
+
 func (d *DockerRuntime) Run(ctx context.Context, bot models.Bot, boot Bootstrap) (err error) {
 	release, err := d.acquireBot(ctx, bot.ID)
 	if err != nil {
 		return err
 	}
 	defer release()
-	if err = d.prepare(ctx, bot); err != nil {
+	target, err := d.prepare(ctx, bot, boot.Session)
+	if err != nil {
 		return err
 	}
-	name := d.containerName(bot)
+	d.paused.Delete(bot.ID)
+
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		stopErr := d.stop(cleanup, name)
+		if err == nil && ctx.Err() == nil && boot.Session != "" {
+			if pauseErr := d.pauseBot(cleanup, bot.ID, target.id, boot.Session); pauseErr == nil {
+				return
+			}
+		}
+		stopErr := d.stop(cleanup, target.id)
 		if stopErr != nil {
-			stopErr = d.stop(cleanup, name)
+			stopErr = d.stop(cleanup, target.id)
 		}
 		if stopErr != nil {
 			err = errors.Join(err, ErrCleanupPending, operationError("Docker container cleanup", "Stop Bot container", stopErr))
 		}
 	}()
-	if _, err := d.Client.ContainerStart(ctx, name, client.ContainerStartOptions{}); err != nil {
-		return operationError("Docker container start", "Start Bot container", err)
+	if err := d.startBot(ctx, target); err != nil {
+		return err
 	}
 	boot.URL = fmt.Sprintf("http://%s:%d%s", controlHostAlias, d.Port, boot.URL)
-	return d.execRuntimeStream(ctx, name, []string{"/usr/local/bin/openbot-runtime"}, nil, io.Discard, boot.execEnv()...)
+	return d.execRuntimeStream(ctx, target.id, []string{"/usr/local/bin/openbot-runtime"}, nil, io.Discard, boot.execEnv()...)
 }
 
 func (d *DockerRuntime) execRuntime(ctx context.Context, name string, command []string, input any, stdout io.Writer) error {
@@ -564,6 +574,7 @@ func (d *DockerRuntime) Delete(ctx context.Context, bot models.Bot) error {
 	// A Bot scheduled for deletion must not be recreated by an image retry.
 	d.imageMaintenance.Lock()
 	delete(d.pendingUpgrades, bot.ID)
+	d.paused.Delete(bot.ID)
 	d.imageMaintenance.Unlock()
 	storage, err := storageForBot(bot)
 	if err != nil {
@@ -596,6 +607,7 @@ func (d *DockerRuntime) Delete(ctx context.Context, bot models.Bot) error {
 }
 
 func (d *DockerRuntime) Recover(ctx context.Context) error {
+	d.paused.Clear()
 	result, err := d.Client.ContainerList(ctx, client.ContainerListOptions{Filters: client.Filters{}.Add("label", managedLabel+"=true")})
 	if err != nil {
 		return operationError("Docker recovery", "List managed containers", err)

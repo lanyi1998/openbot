@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"project/internal/models"
 
@@ -47,6 +48,84 @@ func TestBotContainerExclusiveUse(t *testing.T) {
 		t.Fatal(err)
 	}
 	next()
+}
+
+func TestBotSessionContinuity(t *testing.T) {
+	now := time.Now()
+	private := containerSession("", "", "first")
+	group := containerSession("team", "", "first")
+	routine := containerSession("", "timer", "first")
+	for _, tc := range []struct {
+		previous, next string
+		resume         bool
+	}{
+		{private, containerSession("", "", "second"), true},
+		{group, containerSession("team", "", "second"), true},
+		{private, group, false},
+		{group, containerSession("other", "", "second"), false},
+		{private, routine, false},
+		{routine, containerSession("", "timer", "second"), false},
+		{group, containerSession("team", "timer", "second"), false},
+	} {
+		p := pausedBot{containerID: "id", session: tc.previous, since: now}
+		if p.matches("id", tc.next, now.Add(time.Minute)) != tc.resume {
+			t.Errorf("unexpected reuse for %q -> %q", tc.previous, tc.next)
+		}
+		if p.matches("replacement", tc.next, now) || p.matches("id", tc.next, now.Add(botIdleTimeout)) {
+			t.Fatal("reused a replaced or expired container")
+		}
+	}
+}
+
+func TestPausedBotLifecycle(t *testing.T) {
+	var calls []string
+	docker, err := client.New(client.WithHost("http://docker.invalid"), client.WithAPIVersion("1.45"), client.WithHTTPClient(&http.Client{
+		Transport: diagnosticTransport(func(r *http.Request) (*http.Response, error) {
+			_, path, ok := strings.Cut(r.URL.Path, "/containers/")
+			if !ok || r.Method != http.MethodPost {
+				t.Fatalf("unexpected request: %v", r.URL)
+			}
+			calls = append(calls, path)
+			status := http.StatusNoContent
+			if path == "broken/unpause" {
+				status = http.StatusConflict
+			}
+			return &http.Response{StatusCode: status, Header: http.Header{}, Body: http.NoBody, Request: r}, nil
+		}),
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer docker.Close()
+	d := &DockerRuntime{Client: docker}
+	ctx := context.Background()
+	if err := d.pauseBot(ctx, "a", "old", "private"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	d.paused.Store("b", pausedBot{containerID: "new", since: now.Add(time.Second)})
+	release, err := d.acquireBot(ctx, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.reapPaused(ctx, now, 1); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	if err := d.reapPaused(ctx, now, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.reapPaused(ctx, now.Add(time.Second+botIdleTimeout), 1); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"ok", "broken"} {
+		if err := d.startBot(ctx, preparedBot{id: id, resume: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := strings.Join(calls, " "); got != "old/pause old/stop new/stop ok/unpause broken/unpause broken/stop broken/start" {
+		t.Fatalf("unexpected lifecycle: %s", got)
+	}
 }
 
 func TestBotContainerRecoveryStopsWithoutRemoval(t *testing.T) {

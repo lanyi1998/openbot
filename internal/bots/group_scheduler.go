@@ -289,7 +289,7 @@ func (ge *groupExecution) runTurn(ctx context.Context, bot models.Bot, kind stri
 		delete(s.groupTurns, turn.ID)
 		s.mu.Unlock()
 	}()
-	runtimeErr := s.Runtime.Run(turnCtx, bot, Bootstrap{URL: "/api/v1/internal/group-turns/" + turn.ID + "/execute", Token: token, FileToken: state.fileToken})
+	runtimeErr := s.Runtime.Run(turnCtx, bot, Bootstrap{Session: containerSession(ge.group.ID, ge.run.RoutineID, ge.run.ID), URL: "/api/v1/internal/group-turns/" + turn.ID + "/execute", Token: token, FileToken: state.fileToken})
 	if runtimeErr != nil && errors.Is(runtimeErr, ErrCleanupPending) {
 		s.mu.Lock()
 		s.recoveryRequired = true
