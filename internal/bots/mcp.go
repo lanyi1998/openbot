@@ -44,7 +44,7 @@ func memoryTool(name, description string, save bool) llm.Tool {
 
 const (
 	modelRetryLimit = 3
-	maxReplyTokens  = 65536
+	maxReplyTokens  = llm.DefaultReplyTokens
 )
 
 type replyOutput struct {

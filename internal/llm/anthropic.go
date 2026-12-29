@@ -190,6 +190,9 @@ func anthropicTools(tools []Tool) []anthropic.ToolUnionParam {
 }
 
 func (c Client) anthropicParams(settings models.LLMSettings, messages []Message, tools []Tool, maxTokens int) anthropic.MessageNewParams {
+	if maxTokens == 0 {
+		maxTokens = DefaultReplyTokens
+	}
 	converted, system := anthropicMessages(messages)
 	params := anthropic.MessageNewParams{
 		Model:     anthropic.Model(settings.Model),

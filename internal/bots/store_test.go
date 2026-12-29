@@ -373,3 +373,80 @@ func TestConversationCompactsToConfiguredBudget(t *testing.T) {
 		t.Fatal("summary not persisted")
 	}
 }
+
+type summaryModel struct {
+	budgetModel
+	response llm.Message
+}
+
+func (m *summaryModel) Chat(_ context.Context, _ []llm.Message, tools []llm.Tool, limit int) (llm.Message, llm.Usage, error) {
+	m.summaries++
+	if limit != 0 || len(tools) != 0 {
+		return llm.Message{}, llm.Usage{}, fmt.Errorf("unexpected summary limit=%d tools=%d", limit, len(tools))
+	}
+	return m.response, llm.Usage{Input: 1946, Output: 1500}, nil
+}
+
+func TestSummaryRequiresCompleteText(t *testing.T) {
+	store := testStore(t)
+	bot, err := store.Create(10, BotForm{Name: "Summary"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := store.Enqueue(10, bot.ID, "prior question")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.DB.Model(&run).Update("status", Running).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := NewScheduler(store, nil, nil, 1).finish(run, "answer", llm.Usage{}); err != nil {
+		t.Fatal(err)
+	}
+	next, err := store.Enqueue(10, bot.ID, "continue")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		message llm.Message
+		want    string
+	}{
+		{llm.Message{FinishReason: "length"}, "incomplete"},
+		{llm.Message{FinishReason: "length", Content: "partial"}, "incomplete"},
+		{llm.Message{FinishReason: "stop", Content: "  "}, "empty response"},
+		{llm.Message{FinishReason: "stop", Content: "text", ToolCalls: []llm.ToolCall{{}}}, "invalid conversation summary"},
+		{llm.Message{Content: "text"}, "invalid conversation summary"},
+	} {
+		model := &summaryModel{response: tc.message}
+		_, _, usage, err := store.compact(context.Background(), model, bot, next, nil, 8000, 6000)
+		if err == nil || !strings.Contains(err.Error(), tc.want) || model.summaries != 1 || usage.Output != 1500 {
+			t.Fatalf("summary failure: %v calls=%d usage=%+v", err, model.summaries, usage)
+		}
+		fresh, err := store.Bot(10, bot.ID)
+		if err != nil || fresh.SummaryThrough != 0 || fresh.Summary != "" {
+			t.Fatalf("failed summary advanced history: %v", err)
+		}
+	}
+	full := strings.Repeat("摘", 4100) + "结尾"
+	model := &summaryModel{response: llm.Message{FinishReason: "stop", Content: full}}
+	if err := store.DB.Model(&next).Update("status", Running).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := NewScheduler(store, nil, nil, 1).finish(next, "second answer", llm.Usage{}); err != nil {
+		t.Fatal(err)
+	}
+	current, err := store.Enqueue(10, bot.ID, "third question")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The second turn fits until the first summary is generated.
+	recent := []transcriptEntry{{MessageID: next.MessageID, Content: strings.Repeat("x", 2000)}}
+	fresh, selected, _, err := store.compact(context.Background(), model, bot, current, recent, 8000, 6000)
+	if err != nil || fresh.Summary != full || fresh.SummaryThrough != next.MessageID || len(selected) != 0 || model.summaries != 2 {
+		t.Fatalf("summary lost or skipped displaced turn: %v", err)
+	}
+	messages, _, err := store.context(context.Background(), model, fresh, current, nil)
+	if err != nil || !strings.Contains(messages[0].Content, full) || messageChars(messages) > 8000 {
+		t.Fatalf("summary context: %v", err)
+	}
+}

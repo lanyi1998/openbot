@@ -256,3 +256,14 @@ func TestVisionMessageUsesImageContentParts(t *testing.T) {
 		t.Fatalf("unexpected vision payload: %s %v", data, err)
 	}
 }
+
+func TestSummaryOutputBudget(t *testing.T) {
+	body, err := json.Marshal(chatRequest{Model: "test"})
+	if err != nil || strings.Contains(string(body), "max_tokens") {
+		t.Fatalf("unexpected summary payload: %s %v", body, err)
+	}
+	params := (Client{}).anthropicParams(models.LLMSettings{}, nil, nil, 0)
+	if params.MaxTokens != DefaultReplyTokens {
+		t.Fatalf("required Anthropic output limit: %d", params.MaxTokens)
+	}
+}

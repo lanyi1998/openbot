@@ -28,6 +28,7 @@ var ErrUnavailable = errors.New("LLM is not configured or unavailable")
 
 const (
 	DefaultContextChars    = 131072
+	DefaultReplyTokens     = 65536
 	APIFormatOpenAI        = "openai"
 	APIFormatAnthropic     = "anthropic"
 	defaultOpenCodeSession = "openbot"
@@ -356,7 +357,7 @@ func statusError(status int) error {
 type chatRequest struct {
 	Model         string         `json:"model"`
 	Messages      []Message      `json:"messages"`
-	MaxTokens     int            `json:"max_tokens"`
+	MaxTokens     int            `json:"max_tokens,omitempty"`
 	Tools         []Tool         `json:"tools,omitempty"`
 	Stream        bool           `json:"stream,omitempty"`
 	StreamOptions *streamOptions `json:"stream_options,omitempty"`
@@ -374,6 +375,8 @@ type chatResponse struct {
 	Usage Usage `json:"usage"`
 }
 
+// Chat uses the provider default when maxTokens is zero. Anthropic requires
+// an explicit limit, so it falls back to the normal reply budget.
 func (c Client) Chat(ctx context.Context, messages []Message, tools []Tool, maxTokens int) (Message, Usage, error) {
 	settings, key, err := c.settingsAndKey(ctx)
 	if err != nil {
