@@ -1,4 +1,4 @@
-ARG OPENBOT_RUNTIME_VERSION=1.0.5
+ARG OPENBOT_RUNTIME_VERSION=1.0.6
 FROM golang:1.26-alpine AS builder
 WORKDIR /src
 COPY go.mod go.sum ./
