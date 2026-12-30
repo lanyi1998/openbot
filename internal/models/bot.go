@@ -37,23 +37,29 @@ type BotMessage struct {
 }
 
 type BotRun struct {
-	RestartCount  int        `gorm:"not null;default:0" json:"-"`
-	ID            string     `gorm:"primaryKey;size:36" json:"id"`
-	UserID        uint64     `gorm:"not null;index:idx_bot_run_scope,priority:1" json:"-"`
-	BotID         string     `gorm:"size:36;not null;index:idx_bot_run_scope,priority:2" json:"botId"`
-	MessageID     uint64     `gorm:"not null" json:"messageId"`
-	RoutineID     string     `gorm:"size:36" json:"routineId,omitempty"`
-	HandoffBotID  string     `gorm:"size:36" json:"handoffBotId,omitempty"`
-	Status        string     `gorm:"size:16;not null;index" json:"status"`
-	Error         string     `json:"error,omitempty"`
-	FailureStage  string     `gorm:"size:80" json:"-"`
-	FailureDetail string     `gorm:"size:1000" json:"-"`
-	Claimed       bool       `gorm:"default:false" json:"-"`
-	InputTokens   int64      `json:"inputTokens"`
-	OutputTokens  int64      `json:"outputTokens"`
-	CreatedAt     time.Time  `json:"createdAt"`
-	StartedAt     *time.Time `json:"startedAt,omitempty"`
-	FinishedAt    *time.Time `json:"finishedAt,omitempty"`
+	ChannelID        string     `gorm:"size:36;index" json:"-"`
+	ChannelEvent     *string    `gorm:"size:64;uniqueIndex" json:"-"`
+	ChannelRoute     string     `json:"-"`
+	ChannelReply     string     `json:"-"`
+	DeliveryAt       *time.Time `gorm:"index" json:"-"`
+	DeliveryAttempts int        `json:"-"`
+	RestartCount     int        `gorm:"not null;default:0" json:"-"`
+	ID               string     `gorm:"primaryKey;size:36" json:"id"`
+	UserID           uint64     `gorm:"not null;index:idx_bot_run_scope,priority:1" json:"-"`
+	BotID            string     `gorm:"size:36;not null;index:idx_bot_run_scope,priority:2" json:"botId"`
+	MessageID        uint64     `gorm:"not null" json:"messageId"`
+	RoutineID        string     `gorm:"size:36" json:"routineId,omitempty"`
+	HandoffBotID     string     `gorm:"size:36" json:"handoffBotId,omitempty"`
+	Status           string     `gorm:"size:16;not null;index" json:"status"`
+	Error            string     `json:"error,omitempty"`
+	FailureStage     string     `gorm:"size:80" json:"-"`
+	FailureDetail    string     `gorm:"size:1000" json:"-"`
+	Claimed          bool       `gorm:"default:false" json:"-"`
+	InputTokens      int64      `json:"inputTokens"`
+	OutputTokens     int64      `json:"outputTokens"`
+	CreatedAt        time.Time  `json:"createdAt"`
+	StartedAt        *time.Time `json:"startedAt,omitempty"`
+	FinishedAt       *time.Time `json:"finishedAt,omitempty"`
 }
 
 type BotMemory struct {

@@ -1,10 +1,13 @@
 package app
 
 import (
+	"context"
 	"os"
 	"strings"
 
 	"project/internal/bots"
+	"project/internal/channels"
+	"project/internal/channels/weixin"
 	"project/internal/config"
 	"project/internal/controllers"
 	"project/internal/database"
@@ -70,15 +73,22 @@ func Run() {
 	scheduler.MCP = &mcpregistry.Registry{DB: database.GetDB(), MasterKey: cfg.Jwt.Secret}
 	scheduler.Start()
 	defer scheduler.Close()
-	router.Run(buildRouter(cfg, scheduler), func() {
+	manager := channels.New(database.GetDB(), cfg.Jwt.Secret, scheduler.Wake, map[string]channels.Plugin{"weixin": weixin.New()})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); manager.Run(ctx) }()
+	defer func() { cancel(); <-done }()
+	router.Run(buildRouter(cfg, scheduler, manager), func() {
+		cancel()
 		scheduler.Close()
 	})
 }
 
 // buildRouter 组装依赖并返回路由引擎
-func buildRouter(cfg *config.Config, scheduler *bots.Scheduler) *gin.Engine {
+func buildRouter(cfg *config.Config, scheduler *bots.Scheduler, manager *channels.Manager) *gin.Engine {
 	ct := controllers.New()
 	ct.BotScheduler = scheduler
+	ct.Channels = manager
 	ct.Files = scheduler.Files
 	return router.Setup(ct)
 }

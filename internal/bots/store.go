@@ -246,7 +246,7 @@ func (s Store) Remove(bot models.Bot) error {
 		if err := tx.Create(&models.DeletedBotUsage{BotID: bot.ID, UserID: bot.UserID, Name: bot.Name, TotalRuns: snapshot.TotalRuns, InputTokens: snapshot.InputTokens, OutputTokens: snapshot.OutputTokens, DeletedAt: time.Now()}).Error; err != nil {
 			return err
 		}
-		for _, model := range []any{&models.BotAttachment{}, &models.BotMessage{}, &models.BotRun{}, &models.BotToolEvent{}, &models.BotMemory{}, &models.BotRoutine{}} {
+		for _, model := range []any{&models.ChannelBinding{}, &models.BotAttachment{}, &models.BotMessage{}, &models.BotRun{}, &models.BotToolEvent{}, &models.BotMemory{}, &models.BotRoutine{}} {
 			if err := tx.Where("user_id = ? AND bot_id = ?", bot.UserID, bot.ID).Delete(model).Error; err != nil {
 				return err
 			}

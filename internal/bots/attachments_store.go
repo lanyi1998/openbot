@@ -34,7 +34,7 @@ func (s Store) EnqueueWithAttachments(user uint64, id, content string, files []m
 			return err
 		}
 		var active models.BotRun
-		err = tx.Where("user_id = ? AND bot_id = ? AND status = ?", user, id, Running).Order("created_at, id").First(&active).Error
+		err = tx.Where("user_id = ? AND bot_id = ? AND status = ?", user, id, Running).Where("COALESCE(channel_id, '') = ''").Order("created_at, id").First(&active).Error
 		switch {
 		case err == nil:
 			// A message sent while the Bot is working is delivered into the active run.

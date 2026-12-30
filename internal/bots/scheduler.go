@@ -675,6 +675,11 @@ func (s *Scheduler) finishSegments(run models.BotRun, segments []string, usage l
 			if result.RowsAffected != 1 {
 				return ErrConflict
 			}
+			if run.ChannelID != "" {
+				if err := queueChannelReply(tx,run.ID,joinReplies(replies)); err != nil {
+					return err
+				}
+			}
 			if err := saveAssistantReplies(tx, run, replies); err != nil {
 				return err
 			}

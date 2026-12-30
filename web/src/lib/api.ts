@@ -8,6 +8,14 @@ export interface Session {
   remember: boolean
 }
 
+export interface BotChannel {
+  kind: string
+  name: string
+  id: string
+  status: 'off' | 'waiting' | 'scanned' | 'verify' | 'connected' | 'expired' | 'paused'
+  qr?: string
+}
+
 export interface Run {
   id: string
   status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled'
@@ -110,6 +118,14 @@ function toBot(bot: ServerBot): Bot {
 }
 
 export const api = {
+  botChannels(token: string, botId: string) {
+    return request<BotChannel[]>(`/bots/${botId}/channels`, token)
+  },
+  changeChannel(token: string, botId: string, channel: BotChannel, action: string, code = '', signal?: AbortSignal) {
+    return request<BotChannel>(`/bots/${botId}/channels/${channel.kind}`, token, {
+      method: 'POST', signal, body: JSON.stringify({ id: channel.id, action, code }),
+    })
+  },
   async login(login: string, password: string, remember: boolean): Promise<Session> {
     const data = await request<{ token: string }>('/login', undefined, {
       method: 'POST',

@@ -3,6 +3,7 @@ import { AudioLines, Check, Copy, Mic, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Bot, BotForm, BotIcon, Message } from '../lib/types'
+import BotChannels from './BotChannels'
 import { api } from '../lib/api'
 import { useChatStore } from '../store/chatStore'
 import { copyText } from '../lib/format'
@@ -127,6 +128,7 @@ export function BotEditor({ bot, onSave, onClose, onDelete }: { bot?: Bot; onSav
             </div>
           </div>
         </div>
+        {bot && token && <BotChannels key={bot.id} token={token} botId={bot.id} />}
         <div className="mt-5">
           <p className="mb-3 text-sm font-medium">{t("选择头像")}</p>
           <div className="grid max-h-[220px] grid-cols-5 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-8">

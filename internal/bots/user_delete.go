@@ -83,7 +83,7 @@ func (s Store) DeleteUser(user uint64) error {
 				return err
 			}
 		}
-		for _, model := range []any{&models.BotAttachment{}, &models.BotMessage{}, &models.BotRun{}, &models.BotToolEvent{}, &models.BotToolUsage{}, &models.DeletedBotUsage{}, &models.BotMemory{}, &models.BotRoutine{}, &models.Bot{}} {
+		for _, model := range []any{&models.ChannelBinding{}, &models.BotAttachment{}, &models.BotMessage{}, &models.BotRun{}, &models.BotToolEvent{}, &models.BotToolUsage{}, &models.DeletedBotUsage{}, &models.BotMemory{}, &models.BotRoutine{}, &models.Bot{}} {
 			if err := tx.Where("user_id = ?", user).Delete(model).Error; err != nil {
 				return err
 			}
@@ -162,7 +162,7 @@ func (s Store) ClearWorkspace(user uint64) error {
 				return err
 			}
 		}
-		for _, model := range []any{&models.BotAttachment{}, &models.BotMessage{}, &models.BotRun{}, &models.BotToolEvent{}, &models.BotToolUsage{}, &models.DeletedBotUsage{}, &models.BotMemory{}, &models.BotRoutine{}, &models.Bot{}} {
+		for _, model := range []any{&models.ChannelBinding{}, &models.BotAttachment{}, &models.BotMessage{}, &models.BotRun{}, &models.BotToolEvent{}, &models.BotToolUsage{}, &models.DeletedBotUsage{}, &models.BotMemory{}, &models.BotRoutine{}, &models.Bot{}} {
 			if err := tx.Where("user_id = ?", user).Delete(model).Error; err != nil {
 				return err
 			}

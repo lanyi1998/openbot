@@ -14,6 +14,8 @@ func registerBotRoutes(api *gin.RouterGroup, ct *controllers.Ctx) {
 	g.GET("/:botID", ct.BotGet)
 	g.PUT("/:botID", ct.BotUpdate)
 	g.DELETE("/:botID", ct.BotDelete)
+	g.GET("/:botID/channels", ct.BotChannels)
+	g.POST("/:botID/channels/:kind", ct.BotChannelChange)
 	g.GET("/:botID/messages", ct.BotTimeline)
 	g.POST("/:botID/messages", ct.BotSend)
 	g.POST("/:botID/messages/:messageID/resend", ct.BotResendMessage)
