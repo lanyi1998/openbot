@@ -51,7 +51,7 @@ function ChannelRow({ token, botId, initial }: { token: string; botId: string; i
   }
 
   return (
-    <div className="mt-3 rounded-xl border border-base-300 p-3">
+    <div className="mt-2.5 rounded-xl border border-base-300 bg-base-100 p-3">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium">{t(channel.name)}</span>
         <span className="mr-auto text-xs text-base-content/60" role="status">{t(labels[status])}</span>
@@ -64,7 +64,7 @@ function ChannelRow({ token, botId, initial }: { token: string; botId: string; i
         }}>{linked ? t('解绑') : t('取消')}</button>}
       </div>
       {qr && <div className="mt-2 text-center">
-        <img alt={t('绑定二维码')} className="mx-auto w-48" src={qr} />
+        <img alt={t('绑定二维码')} className="mx-auto w-48 max-w-full" src={qr} />
         <p className="text-xs text-base-content/70">{t('请仅用本人账号扫码。绑定后可访问此 Bot 的对话、文件和工具。')}</p>
       </div>}
       {status === 'verify' && <div className="mt-2 flex items-center gap-2">
@@ -84,8 +84,8 @@ export default function BotChannels({ botId, token }: { botId: string; token: st
     api.botChannels(token, botId).then(list => { if (live) setChannels(list) }).catch(() => { if (live) setFailed(true) })
     return () => { live = false }
   }, [botId, token])
-  return <section className="mt-5 text-sm">
-    <h3 className="font-medium">{t('消息渠道')}</h3>
+  return <section className="mt-5 border-t border-base-200 pt-4 text-sm">
+    <h3 className="text-[13px] font-semibold text-base-content/65">{t('消息渠道')}</h3>
     {failed && <p className="text-error">{t('渠道加载失败')}</p>}
     {channels.map(channel => <ChannelRow key={channel.kind} token={token} botId={botId} initial={channel} />)}
   </section>

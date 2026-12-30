@@ -2,7 +2,9 @@ import { t } from '../lib/i18n'
 import { Settings2, X } from 'lucide-react'
 import { useEffect } from 'react'
 import type { Bot } from '../lib/types'
+import { useChatStore } from '../store/chatStore'
 import BotAvatar from './BotAvatar'
+import BotChannels from './BotChannels'
 import BotFiles from './BotFiles'
 import RoutineSection from './RoutineSection'
 
@@ -13,6 +15,8 @@ interface BotPanelProps {
 }
 
 export default function BotPanel({ bot, onClose, onSettings }: BotPanelProps) {
+  const token = useChatStore((state) => state.session?.token)
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose() }
     window.addEventListener('keydown', onKey)
@@ -31,6 +35,7 @@ export default function BotPanel({ bot, onClose, onSettings }: BotPanelProps) {
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
           <RoutineSection target={{ type: 'bot', id: bot.id }} emptyHint={t("在对话中让 Bot 创建定时任务，或点击“新建”添加")} />
+          {token && <BotChannels key={bot.id} token={token} botId={bot.id} />}
           <BotFiles bot={bot} />
         </div>
       </aside>
