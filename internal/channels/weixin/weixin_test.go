@@ -94,3 +94,29 @@ func TestPersonalText(t *testing.T) {
 		t.Fatal("stale token", err)
 	}
 }
+
+func TestVoiceTranscript(t *testing.T) {
+	p := New()
+	p.client.Transport = transport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path != "/ilink/bot/getupdates" {
+			t.Fatal("unexpected request", r.URL.Path)
+		}
+		body := `{"get_updates_buf":"next","msgs":[
+ {"message_id":1,"message_type":1,"from_user_id":"owner","context_token":"a","item_list":[{"type":3,"voice_item":{"text":" 查询天气 "}}]},
+ {"message_id":2,"message_type":1,"from_user_id":"owner","context_token":"b","item_list":[{"type":3,"voice_item":{}}]},
+ {"message_id":3,"message_type":1,"from_user_id":"owner","context_token":"c","item_list":[{"type":1,"text_item":{"text":"查看"}},{"type":3,"voice_item":{"text":" "}},{"type":3,"voice_item":{"text":"图片"}},{"type":2,"image_item":{"media":{"encrypt_query_param":"ref"}}}]}
+ ]}`
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+	state, _ := json.Marshal(session{Base: origin, Owner: "owner", Token: "token"})
+	events, cursor, err := p.Receive(context.Background(), string(state), "")
+	if err != nil || cursor != "next" || len(events) != 2 {
+		t.Fatal(events, cursor, err)
+	}
+	if events[0].Text != "查询天气" || events[0].Route != "a" || len(events[0].Files) != 0 {
+		t.Fatal(events[0])
+	}
+	if events[1].Text != "查看\n图片" || len(events[1].Files) != 1 {
+		t.Fatal(events[1])
+	}
+}

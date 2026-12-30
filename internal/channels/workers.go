@@ -88,7 +88,7 @@ func (m *Manager) receive(ctx context.Context, b models.ChannelBinding, p Plugin
 			}
 			progressed := next != b.Cursor
 			if len(events) > 0 || progressed {
-				err = m.accept(b, events, next)
+				err = m.accept(ctx, b, events, next)
 			}
 			if err == nil {
 				b.Cursor = next
@@ -124,16 +124,14 @@ func (m *Manager) sendNext(ctx context.Context, b models.ChannelBinding, p Plugi
 		return nil
 	}
 	// Lease the reply before network I/O. A crashed sender can be retried with the same client ID.
-	lease := time.Now().Add(time.Minute)
+	lease := time.Now().Add(2 * time.Minute)
 	claim := m.db.Model(&models.BotRun{}).Where("id = ? AND channel_id IN (?) AND delivery_at <= ?", run.ID, active, time.Now()).Update("delivery_at", lease)
 	if claim.Error != nil || claim.RowsAffected != 1 {
 		return claim.Error
 	}
 	route, err := credentials.Decrypt(m.key, "route:"+*run.ChannelEvent, run.ChannelRoute)
 	if err == nil {
-		sendCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		err = p.Send(sendCtx, state, route, run.ID, run.ChannelReply)
-		cancel()
+		err = m.sendReply(ctx, p, state, route, &run)
 	}
 	update := map[string]any{"delivery_at": nil, "channel_reply": "", "channel_route": ""}
 	if err != nil {

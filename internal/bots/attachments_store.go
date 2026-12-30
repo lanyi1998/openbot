@@ -61,15 +61,7 @@ func (s Store) EnqueueWithAttachments(user uint64, id, content string, files []m
 		if err != nil {
 			return err
 		}
-		for i := range files {
-			files[i].RunID = run.ID
-			files[i].MessageID = run.MessageID
-			files[i].Position = i
-		}
-		if len(files) > 0 {
-			return tx.Create(&files).Error
-		}
-		return nil
+		return saveRunAttachments(tx, run, files)
 	})
 	return run, err
 }
@@ -158,4 +150,16 @@ func (s Store) PublishAttachment(run models.BotRun, item models.BotAttachment) e
 		}
 		return tx.Model(&models.Bot{}).Where("user_id = ? AND id = ?", run.UserID, run.BotID).Update("updated_at", time.Now()).Error
 	})
+}
+
+func saveRunAttachments(tx *gorm.DB, run models.BotRun, files []models.BotAttachment) error {
+	for i := range files {
+		files[i].RunID = run.ID
+		files[i].MessageID = run.MessageID
+		files[i].Position = i
+	}
+	if len(files) > 0 {
+		return tx.Create(&files).Error
+	}
+	return nil
 }

@@ -37,6 +37,7 @@ type BotMessage struct {
 }
 
 type BotRun struct {
+	DeliveryPart     int        `gorm:"not null;default:0" json:"-"`
 	ChannelID        string     `gorm:"size:36;index" json:"-"`
 	ChannelEvent     *string    `gorm:"size:64;uniqueIndex" json:"-"`
 	ChannelRoute     string     `json:"-"`

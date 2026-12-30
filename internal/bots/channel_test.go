@@ -55,3 +55,34 @@ func TestChannelReplyIsolation(t *testing.T) {
 		t.Fatal("delivery restored after unbind", err)
 	}
 }
+
+func TestChannelFileOnlyReply(t *testing.T) {
+	store := testStore(t)
+	bot, err := store.Create(1, BotForm{Name: "owner"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := models.ChannelBinding{ID: "binding", BotID: bot.ID, UserID: 1}
+	if err = store.DB.Transaction(func(tx *gorm.DB) error {
+		return EnqueueChannel(tx, b, ChannelInput{Event: "event", Route: "route", Text: "send file"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var run models.BotRun
+	if err = store.DB.Where("channel_id = ?", b.ID).First(&run).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err = store.DB.Model(&run).Update("status", Running).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err = store.PublishAttachment(run, models.BotAttachment{ID: "doc", Name: "output.pdf", BotID: bot.ID, UserID: 1, ContentType: "application/pdf"}); err != nil {
+		t.Fatal(err)
+	}
+	if err = NewScheduler(store, nil, nil, 1).finish(run, "", llm.Usage{}); err != nil {
+		t.Fatal(err)
+	}
+	result, err := store.Run(1, bot.ID, run.ID)
+	if err != nil || result.DeliveryAt == nil || result.ChannelReply != "" {
+		t.Fatal("file-only reply was dropped", err)
+	}
+}

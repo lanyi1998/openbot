@@ -3,19 +3,23 @@ package channels
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
+	"project/internal/attachments"
 	"project/internal/bots"
 	"project/internal/models"
+	"project/internal/storage/filestore"
 
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
 
 type fakePlugin struct {
-	sends int
-	id    string
+	sentFiles []string
+	sends     int
+	id        string
 }
 
 func (*fakePlugin) Name() string { return "test" }
@@ -42,6 +46,17 @@ func (p *fakePlugin) Send(_ context.Context, state, route, id, text string) erro
 	return nil
 }
 
+func (p *fakePlugin) SendFile(_ context.Context, state, route, id, name, mime string, data []byte) error {
+	if state != "token" || route != "context" || string(data) != "result" || id == "" {
+		return ErrExpired
+	}
+	p.sentFiles = append(p.sentFiles, name)
+	if len(p.sentFiles) == 2 {
+		return errors.New("retry")
+	}
+	return nil
+}
+
 func TestChannelLifecycle(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	check := func(err error) {
@@ -59,7 +74,7 @@ func TestChannelLifecycle(t *testing.T) {
 	bot, err := (bots.Store{DB: db}).Create(1, bots.BotForm{Name: "personal"})
 	check(err)
 	p := &fakePlugin{}
-	m := New(db, "key", func() {}, map[string]Plugin{"test": p})
+	m := New(db, "key", func() {}, attachments.Service{Files: filestore.New(t.TempDir())}, map[string]Plugin{"test": p})
 	ctx := context.Background()
 	v, err := m.Change(ctx, 1, bot.ID, "test", "", "bind", "")
 	check(err)
@@ -94,9 +109,10 @@ func TestChannelLifecycle(t *testing.T) {
 	if b.Secret == "token" || b.Status != "connected" {
 		t.Fatal("invalid binding")
 	}
-	event := Message{ID: "e", Text: "question", Route: "context"}
-	check(m.accept(b, []Message{event, event}, "next"))
-	if err = m.accept(b, []Message{{ID: "late", Text: "replay"}}, "old"); err == nil {
+	downloads := 0
+	event := Message{ID: "e", Route: "context", Files: []Attachment{{Name: "input.pdf", Fetch: func(context.Context) ([]byte, error) { downloads++; return []byte("input"), nil }}}}
+	check(m.accept(ctx, b, []Message{event, event}, "next"))
+	if err = m.accept(ctx, b, []Message{{ID: "late", Text: "replay"}}, "old"); err == nil {
 		t.Fatal("stale cursor accepted")
 	}
 	var runs []models.BotRun
@@ -106,6 +122,18 @@ func TestChannelLifecycle(t *testing.T) {
 	}
 	run := runs[0]
 	p.id = run.ID
+	store := bots.Store{DB: db}
+	inputs, err := store.RunAttachments(run)
+	check(err)
+	if downloads != 1 || len(inputs) != 1 || inputs[0].Name != "input.pdf" {
+		t.Fatal("missing or duplicated inbound file", inputs)
+	}
+	check(db.Model(&run).Update("status", bots.Running).Error)
+	for _, name := range []string{"first.pdf", "second.pdf"} {
+		file, err := m.files.Save(ctx, 1, bot.ID, name, strings.NewReader("result"))
+		check(err)
+		check(store.PublishAttachment(run, file))
+	}
 	now := time.Now()
 	check(db.Model(&run).Updates(map[string]any{"status": bots.Completed, "finished_at": now, "delivery_at": now, "channel_reply": "answer"}).Error)
 	change("pause")
@@ -114,14 +142,38 @@ func TestChannelLifecycle(t *testing.T) {
 		t.Fatal("delivered while paused")
 	}
 	change("resume")
-	if err = m.sendNext(ctx, b, p, "token"); err == nil || p.sends != 1 {
+	if err = m.sendNext(ctx, b, p, "token"); err == nil || p.sends != 0 {
 		t.Fatalf("first delivery %v %d", err, p.sends)
+	}
+	check(db.Model(&run).Update("delivery_at", time.Now().Add(-time.Second)).Error)
+	if err = m.sendNext(ctx, b, p, "token"); err == nil || p.sends != 1 {
+		t.Fatal("expected text retry", err)
 	}
 	check(db.Model(&run).Update("delivery_at", time.Now().Add(-time.Second)).Error)
 	check(m.sendNext(ctx, b, p, "token"))
 	check(m.sendNext(ctx, b, p, "token"))
+	if strings.Join(p.sentFiles, ",") != "first.pdf,second.pdf,second.pdf" {
+		t.Fatal("incorrect attachment progress", p.sentFiles)
+	}
 	if p.sends != 2 {
 		t.Fatal("reply was lost or duplicated")
+	}
+	check(db.First(&b).Error)
+	bad := Message{ID: "invalid", Text: "do not run", Route: "context", Files: []Attachment{
+		{Name: "bad.pdf", Fetch: func(context.Context) ([]byte, error) { return nil, attachments.ErrInvalid }},
+	}}
+	good := Message{ID: "later", Text: "next", Route: "context", Files: []Attachment{{Fetch: func(context.Context) ([]byte, error) { return []byte("\x89PNG\r\n\x1a\n"), nil }}}}
+	check(m.accept(ctx, b, []Message{bad, good}, "after"))
+	var rejected, queued models.BotRun
+	check(db.Where("channel_event = ?", digest(b.ID, bad.ID)).First(&rejected).Error)
+	check(db.Where("channel_event = ?", digest(b.ID, good.ID)).First(&queued).Error)
+	if rejected.Status != bots.Failed || rejected.DeliveryAt == nil || queued.Status != bots.Queued {
+		t.Fatal("invalid media blocked subsequent messages or started inference")
+	}
+	received, err := store.RunAttachments(queued)
+	check(err)
+	if len(received) != 1 || received[0].Name != "image.png" || received[0].ContentType != "image/png" {
+		t.Fatal("image type not preserved", received)
 	}
 	change("unbind")
 

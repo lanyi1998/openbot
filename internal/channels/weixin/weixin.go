@@ -1,4 +1,4 @@
-// Package weixin implements the personal iLink text channel.
+// Package weixin implements the personal iLink channel.
 package weixin
 
 import (
@@ -40,29 +40,37 @@ type session struct {
 	Owner string
 }
 
+type textItem struct {
+	Content string `json:"text"`
+}
+
 type response struct {
-	Ret      int    `json:"ret"`
-	Error    int    `json:"errcode"`
-	QR       string `json:"qrcode"`
-	Link     string `json:"qrcode_img_content"`
-	Status   string `json:"status"`
-	Host     string `json:"redirect_host"`
-	Token    string `json:"bot_token"`
-	Account  string `json:"ilink_bot_id"`
-	Owner    string `json:"ilink_user_id"`
-	Base     string `json:"baseurl"`
-	Cursor   string `json:"get_updates_buf"`
-	Messages []struct {
+	UploadParam string `json:"upload_param"`
+	UploadURL   string `json:"upload_full_url"`
+	Ret         int    `json:"ret"`
+	Error       int    `json:"errcode"`
+	QR          string `json:"qrcode"`
+	Link        string `json:"qrcode_img_content"`
+	Status      string `json:"status"`
+	Host        string `json:"redirect_host"`
+	Token       string `json:"bot_token"`
+	Account     string `json:"ilink_bot_id"`
+	Owner       string `json:"ilink_user_id"`
+	Base        string `json:"baseurl"`
+	Cursor      string `json:"get_updates_buf"`
+	Messages    []struct {
 		ID      json.Number `json:"message_id"`
 		Sender  string      `json:"from_user_id"`
 		Group   string      `json:"group_id"`
 		Type    int         `json:"message_type"`
 		Context string      `json:"context_token"`
 		Items   []struct {
-			Type int `json:"type"`
-			Text struct {
-				Content string `json:"text"`
-			} `json:"text_item"`
+			Image mediaItem `json:"image_item"`
+			Video mediaItem `json:"video_item"`
+			File  mediaItem `json:"file_item"`
+			Type  int       `json:"type"`
+			Text  textItem  `json:"text_item"`
+			Voice textItem  `json:"voice_item"`
 		} `json:"item_list"`
 	} `json:"msgs"`
 }
@@ -200,14 +208,27 @@ func (p *Plugin) Receive(ctx context.Context, state, cursor string) ([]channels.
 		if msg.Sender != s.Owner || msg.Type != 1 || msg.Group != "" || msg.ID == "" || msg.Context == "" {
 			continue
 		}
+		event := channels.Message{ID: msg.ID.String(), Route: msg.Context}
 		var parts []string
 		for _, item := range msg.Items {
-			if item.Type == 1 {
+			switch item.Type {
+			case 1:
 				parts = append(parts, item.Text.Content)
+			case 2:
+				event.Files = append(event.Files, p.attachment(item.Image, "", true))
+			case 3:
+				if transcript := strings.TrimSpace(item.Voice.Content); transcript != "" {
+					parts = append(parts, transcript)
+				}
+			case 4:
+				event.Files = append(event.Files, p.attachment(item.File, "file.bin", false))
+			case 5:
+				event.Files = append(event.Files, p.attachment(item.Video, "video.mp4", false))
 			}
 		}
-		if content := strings.TrimSpace(strings.Join(parts, "\n")); content != "" {
-			events = append(events, channels.Message{ID: msg.ID.String(), Route: msg.Context, Text: content})
+		event.Text = strings.TrimSpace(strings.Join(parts, "\n"))
+		if event.Text != "" || len(event.Files) > 0 {
+			events = append(events, event)
 		}
 	}
 	return events, r.Cursor, nil
@@ -218,10 +239,14 @@ func (p *Plugin) Send(ctx context.Context, state, route, id, content string) err
 	if err := json.Unmarshal([]byte(state), &s); err != nil || s.Owner == "" || s.Token == "" {
 		return channels.ErrExpired
 	}
+	return p.sendItem(ctx, s, route, id, map[string]any{"type": 1, "text_item": map[string]string{"text": content}})
+}
+
+func (p *Plugin) sendItem(ctx context.Context, s session, route, id string, item map[string]any) error {
 	_, err := p.call(ctx, s, "sendmessage", map[string]any{"msg": map[string]any{
 		"from_user_id": "", "to_user_id": s.Owner, "client_id": "openbot-" + id,
 		"message_type": 2, "message_state": 2, "context_token": route,
-		"item_list": []any{map[string]any{"type": 1, "text_item": map[string]string{"text": content}}},
+		"item_list": []any{item},
 	}})
 	return err
 }

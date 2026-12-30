@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"sort"
 
+	"project/internal/attachments"
 	"project/internal/bots"
 	"project/internal/credentials"
 	"project/internal/models"
@@ -30,6 +31,7 @@ type Login struct {
 // Message.ID must be stable across redeliveries within an account. Route
 // encodes the exact conversation, sender and reply context needed by Send.
 type Message struct {
+	Files           []Attachment
 	ID, Text, Route string
 }
 
@@ -44,15 +46,26 @@ type Plugin interface {
 	Send(ctx context.Context, state, route, id, text string) error
 }
 
+// Attachments are fetched only after the host checks the event ID.
+type Attachment struct {
+	Name  string
+	Fetch func(context.Context) ([]byte, error)
+}
+
+type FileSender interface {
+	SendFile(ctx context.Context, state, route, id, name, mime string, data []byte) error
+}
+
 type Manager struct {
+	files   attachments.Service
 	db      *gorm.DB
 	key     string
 	wake    func()
 	plugins map[string]Plugin
 }
 
-func New(db *gorm.DB, key string, wake func(), plugins map[string]Plugin) *Manager {
-	return &Manager{db: db, key: key, wake: wake, plugins: plugins}
+func New(db *gorm.DB, key string, wake func(), files attachments.Service, plugins map[string]Plugin) *Manager {
+	return &Manager{db: db, key: key, wake: wake, files: files, plugins: plugins}
 }
 
 type View struct {
@@ -193,28 +206,26 @@ func (m *Manager) Change(ctx context.Context, user uint64, bot, kind, id, action
 	return v, err
 }
 
-func (m *Manager) accept(b models.ChannelBinding, events []Message, cursor string) error {
-	err := m.db.Transaction(func(tx *gorm.DB) error {
+func (m *Manager) accept(ctx context.Context, b models.ChannelBinding, events []Message, cursor string) error {
+	inputs, cleanup, err := m.prepare(ctx, b, events)
+	if err != nil {
+		return err
+	}
+	err = m.db.Transaction(func(tx *gorm.DB) error {
 		var current models.ChannelBinding
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND status = ? AND cursor = ?", b.ID, "connected", b.Cursor).First(&current).Error; err != nil {
 			return err
 		}
-		for _, event := range events {
-			if event.ID == "" || event.Text == "" || len([]rune(event.Text)) > 16000 {
-				continue
-			}
-			key := digest(b.ID, event.ID)
-			route, err := credentials.Encrypt(m.key, "route:"+key, event.Route)
-			if err != nil {
-				return err
-			}
-			if err = bots.EnqueueChannel(tx, b, bots.ChannelInput{Event: key, Route: route, Text: event.Text}); err != nil {
+		for _, input := range inputs {
+			if err := bots.EnqueueChannel(tx, b, input); err != nil {
 				return err
 			}
 		}
 		return tx.Model(&current).Update("cursor", cursor).Error
 	})
-	if err == nil && len(events) > 0 {
+	if err != nil {
+		cleanup()
+	} else if len(inputs) > 0 {
 		m.wake()
 	}
 	return err
