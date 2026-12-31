@@ -139,6 +139,9 @@ func (ct *Ctx) AdminClearRuntime(c *gin.Context) {
 			batch = append(batch, row.ID)
 		}
 		err := database.GetDB().Transaction(func(tx *gorm.DB) error {
+			if err := tx.Where("run_id IN ?", batch).Delete(&models.ChannelDelivery{}).Error; err != nil {
+				return err
+			}
 			if err := tx.Where("run_id IN ?", batch).Delete(&models.BotToolEvent{}).Error; err != nil {
 				return err
 			}

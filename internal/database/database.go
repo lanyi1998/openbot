@@ -115,6 +115,9 @@ func autoMigrate() error {
 	if err := DB.AutoMigrate(models.Models...); err != nil {
 		return err
 	}
+	if err := migrateChannelDeliveries(DB); err != nil {
+		return err
+	}
 	if err := backfillMessageTypes(DB); err != nil {
 		return err
 	}
@@ -182,4 +185,23 @@ func ensureAdminAccount(db *gorm.DB) error {
 		return err
 	}
 	return db.Create(&models.AdminAccount{ID: 1, Username: "openbot", Password: string(hash), MustChangePassword: true}).Error
+}
+
+// Preserve in-flight replies from versions that kept a single lease on BotRun.
+// Clearing the legacy lease in the same transaction makes the upgrade repeatable.
+func migrateChannelDeliveries(db *gorm.DB) error {
+	if !db.Migrator().HasColumn("bot_runs", "delivery_at") {
+		return nil
+	}
+	return db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec(`INSERT INTO channel_deliveries
+ (channel_id,run_id,user_id,bot_id,channel_event,channel_route,channel_reply,delivery_at,delivery_attempts,delivery_part,created_at)
+ SELECT channel_id,id,user_id,bot_id,channel_event,channel_route,channel_reply,delivery_at,
+ COALESCE(delivery_attempts,0),COALESCE(delivery_part,0),COALESCE(finished_at,delivery_at)
+ FROM bot_runs WHERE delivery_at IS NOT NULL AND channel_route <> ''
+ ON CONFLICT (channel_id,run_id) DO NOTHING`).Error; err != nil {
+			return err
+		}
+		return tx.Exec("UPDATE bot_runs SET delivery_at=NULL,channel_reply='',channel_route='' WHERE delivery_at IS NOT NULL").Error
+	})
 }

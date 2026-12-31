@@ -6,6 +6,7 @@ import (
 	"project/internal/models"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type ChannelInput struct {
@@ -33,22 +34,51 @@ func EnqueueChannel(tx *gorm.DB, binding models.ChannelBinding, in ChannelInput)
 		updates["status"] = Failed
 		updates["finished_at"] = time.Now()
 		updates["error"] = in.Text
-		updates["channel_reply"] = in.Text
-		updates["delivery_at"] = time.Now()
+		run.ChannelID = binding.ID
+		run.ChannelEvent = &in.Event
+		run.ChannelRoute = in.Route
+		if err := queueChannelReply(tx, run, in.Text); err != nil {
+			return err
+		}
 	}
 	return tx.Model(&run).Updates(updates).Error
 }
 
-// Unbinding clears the route even for queued and running tasks. A completion
-// racing with unbind must never recreate that task's delivery.
-func queueChannelReply(tx *gorm.DB, runID, reply string) error {
+// Resolve destinations at completion, regardless of which client created the
+// routine. Normal replies remain tied to their original incoming message.
+func queueChannelReply(tx *gorm.DB, run models.BotRun, reply string) error {
 	if reply == "" {
 		var count int64
-		if err := replyFiles(tx, runID).Count(&count).Error; err != nil || count == 0 {
+		if err := replyFiles(tx, run.ID).Count(&count).Error; err != nil || count == 0 {
 			return err
 		}
 	}
-	return tx.Model(&models.BotRun{}).Where("id = ? AND channel_route <> ''", runID).Updates(map[string]any{"channel_reply": reply, "delivery_at": time.Now()}).Error
+	var bindings []models.ChannelBinding
+	query := tx.Select("id").Clauses(clause.Locking{Strength: "UPDATE"}).Where("bot_id = ? AND user_id = ?", run.BotID, run.UserID)
+	if run.RoutineID != "" {
+		query = query.Where("status = ?", "connected")
+	} else {
+		if run.ChannelEvent == nil || run.ChannelRoute == "" {
+			return nil
+		}
+		query = query.Where("id = ? AND status IN ?", run.ChannelID, []string{"connected", "paused"})
+	}
+	if err := query.Find(&bindings).Error; err != nil {
+		return err
+	}
+	if len(bindings) == 0 {
+		return nil
+	}
+	now := time.Now()
+	jobs := make([]models.ChannelDelivery, 0, len(bindings))
+	for _, b := range bindings {
+		job := models.ChannelDelivery{ChannelID: b.ID, UserID: run.UserID, BotID: run.BotID, RunID: run.ID, ChannelReply: reply, DeliveryAt: now}
+		if run.RoutineID == "" {
+			job.ChannelEvent, job.ChannelRoute = *run.ChannelEvent, run.ChannelRoute
+		}
+		jobs = append(jobs, job)
+	}
+	return tx.Create(&jobs).Error
 }
 
 // Only files explicitly published by the assistant may leave through a channel.
@@ -57,8 +87,8 @@ func replyFiles(tx *gorm.DB, runID string) *gorm.DB {
 	return tx.Model(&models.BotAttachment{}).Where("run_id = ? AND message_id IN (?)", runID, messages)
 }
 
-func (s Store) ChannelReplies(run models.BotRun) ([]models.BotAttachment, error) {
+func (s Store) ChannelReplies(run models.ChannelDelivery) ([]models.BotAttachment, error) {
 	var items []models.BotAttachment
-	err := replyFiles(s.DB, run.ID).Where("user_id = ? AND bot_id = ?", run.UserID, run.BotID).Order("message_id,position,id").Find(&items).Error
+	err := replyFiles(s.DB, run.RunID).Where("user_id = ? AND bot_id = ?", run.UserID, run.BotID).Order("message_id,position,id").Find(&items).Error
 	return items, err
 }

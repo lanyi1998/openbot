@@ -10,6 +10,7 @@ var Models = []interface{}{
 	&BotAttachment{},
 	&BotRun{},
 	&ChannelBinding{},
+	&ChannelDelivery{},
 	&BotToolEvent{},
 	&BotToolUsage{},
 	&BotMemory{},

@@ -20,6 +20,7 @@ type fakePlugin struct {
 	sentFiles []string
 	sends     int
 	id        string
+	proactive []string
 }
 
 func (*fakePlugin) Name() string { return "test" }
@@ -36,6 +37,10 @@ func (*fakePlugin) Receive(context.Context, string, string) ([]Message, string, 
 	return nil, "", nil
 }
 func (p *fakePlugin) Send(_ context.Context, state, route, id, text string) error {
+	if text == "report" && state == "token" {
+		p.proactive = append(p.proactive, route)
+		return nil
+	}
 	if state != "token" || route != "context" || text != "answer" || id != p.id {
 		return ErrExpired
 	}
@@ -109,11 +114,23 @@ func TestChannelLifecycle(t *testing.T) {
 	if b.Secret == "token" || b.Status != "connected" {
 		t.Fatal("invalid binding")
 	}
+	push := func(id string) {
+		t.Helper()
+		job := models.ChannelDelivery{ChannelID: b.ID, RunID: id, UserID: b.UserID, BotID: b.BotID, ChannelReply: "report", DeliveryAt: time.Now()}
+		check(db.Create(&job).Error)
+		check(m.sendNext(ctx, b, p, "token"))
+		check(m.sendNext(ctx, b, p, "token"))
+	}
+	push("before-first-chat")
 	downloads := 0
 	event := Message{ID: "e", Route: "context", Files: []Attachment{{Name: "input.pdf", Fetch: func(context.Context) ([]byte, error) { downloads++; return []byte("input"), nil }}}}
 	check(m.accept(ctx, b, []Message{event, event}, "next"))
 	if err = m.accept(ctx, b, []Message{{ID: "late", Text: "replay"}}, "old"); err == nil {
 		t.Fatal("stale cursor accepted")
+	}
+	push("after-chat")
+	if len(p.proactive) != 2 || p.proactive[0] != "" || p.proactive[1] != "context" {
+		t.Fatal("wrong proactive contexts", p.proactive)
 	}
 	var runs []models.BotRun
 	check(db.Find(&runs).Error)
@@ -134,8 +151,8 @@ func TestChannelLifecycle(t *testing.T) {
 		check(err)
 		check(store.PublishAttachment(run, file))
 	}
-	now := time.Now()
-	check(db.Model(&run).Updates(map[string]any{"status": bots.Completed, "finished_at": now, "delivery_at": now, "channel_reply": "answer"}).Error)
+	job := models.ChannelDelivery{ChannelID: b.ID, RunID: run.ID, UserID: b.UserID, BotID: b.BotID, ChannelEvent: *run.ChannelEvent, ChannelRoute: run.ChannelRoute, ChannelReply: "answer", DeliveryAt: time.Now()}
+	check(db.Create(&job).Error)
 	change("pause")
 	check(m.sendNext(ctx, b, p, "token"))
 	if p.sends != 0 {
@@ -145,11 +162,11 @@ func TestChannelLifecycle(t *testing.T) {
 	if err = m.sendNext(ctx, b, p, "token"); err == nil || p.sends != 0 {
 		t.Fatalf("first delivery %v %d", err, p.sends)
 	}
-	check(db.Model(&run).Update("delivery_at", time.Now().Add(-time.Second)).Error)
+	check(db.Model(&job).Update("delivery_at", time.Now().Add(-time.Second)).Error)
 	if err = m.sendNext(ctx, b, p, "token"); err == nil || p.sends != 1 {
 		t.Fatal("expected text retry", err)
 	}
-	check(db.Model(&run).Update("delivery_at", time.Now().Add(-time.Second)).Error)
+	check(db.Model(&job).Update("delivery_at", time.Now().Add(-time.Second)).Error)
 	check(m.sendNext(ctx, b, p, "token"))
 	check(m.sendNext(ctx, b, p, "token"))
 	if strings.Join(p.sentFiles, ",") != "first.pdf,second.pdf,second.pdf" {
@@ -167,7 +184,7 @@ func TestChannelLifecycle(t *testing.T) {
 	var rejected, queued models.BotRun
 	check(db.Where("channel_event = ?", digest(b.ID, bad.ID)).First(&rejected).Error)
 	check(db.Where("channel_event = ?", digest(b.ID, good.ID)).First(&queued).Error)
-	if rejected.Status != bots.Failed || rejected.DeliveryAt == nil || queued.Status != bots.Queued {
+	if rejected.Status != bots.Failed || db.Where("run_id = ?", rejected.ID).First(&models.ChannelDelivery{}).Error != nil || queued.Status != bots.Queued {
 		t.Fatal("invalid media blocked subsequent messages or started inference")
 	}
 	received, err := store.RunAttachments(queued)
@@ -176,6 +193,11 @@ func TestChannelLifecycle(t *testing.T) {
 		t.Fatal("image type not preserved", received)
 	}
 	change("unbind")
+	var pendingCount int64
+	check(db.Model(&models.ChannelDelivery{}).Count(&pendingCount).Error)
+	if pendingCount != 0 {
+		t.Fatal("delivery retained after unbind")
+	}
 
 	var count int64
 	check(db.Model(&models.ChannelBinding{}).Count(&count).Error)

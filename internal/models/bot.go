@@ -37,13 +37,9 @@ type BotMessage struct {
 }
 
 type BotRun struct {
-	DeliveryPart     int        `gorm:"not null;default:0" json:"-"`
 	ChannelID        string     `gorm:"size:36;index" json:"-"`
 	ChannelEvent     *string    `gorm:"size:64;uniqueIndex" json:"-"`
 	ChannelRoute     string     `json:"-"`
-	ChannelReply     string     `json:"-"`
-	DeliveryAt       *time.Time `gorm:"index" json:"-"`
-	DeliveryAttempts int        `json:"-"`
 	RestartCount     int        `gorm:"not null;default:0" json:"-"`
 	ID               string     `gorm:"primaryKey;size:36" json:"id"`
 	UserID           uint64     `gorm:"not null;index:idx_bot_run_scope,priority:1" json:"-"`

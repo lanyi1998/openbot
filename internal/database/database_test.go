@@ -58,3 +58,33 @@ func TestBackfillMessageTypes(t *testing.T) {
 		}
 	}
 }
+
+func TestMigrateChannelDeliveries(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"))
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(err)
+	sql, err := db.DB()
+	check(err)
+	defer sql.Close()
+	check(db.AutoMigrate(&models.ChannelDelivery{}))
+	check(db.Exec(`CREATE TABLE bot_runs(id TEXT PRIMARY KEY,user_id INTEGER,bot_id TEXT,channel_id TEXT,channel_event TEXT,channel_route TEXT,channel_reply TEXT,delivery_at DATETIME,finished_at DATETIME,delivery_part INTEGER,delivery_attempts INTEGER)`).Error)
+	check(db.Exec(`INSERT INTO bot_runs VALUES ('run',1,'bot','wx','in','encrypted','pending',CURRENT_TIMESTAMP,NULL,2,3)`).Error)
+	check(migrateChannelDeliveries(db))
+	var jobs []models.ChannelDelivery
+	check(db.Find(&jobs).Error)
+	if len(jobs) != 1 || jobs[0].ChannelReply != "pending" || jobs[0].DeliveryPart != 2 || jobs[0].DeliveryAttempts != 3 || jobs[0].ChannelRoute != "encrypted" {
+		t.Fatal("lost pending delivery", jobs)
+	}
+	check(db.Delete(&jobs).Error)
+	check(migrateChannelDeliveries(db))
+	var count int64
+	check(db.Model(&models.ChannelDelivery{}).Count(&count).Error)
+	if count != 0 {
+		t.Fatal("recreated sent reply")
+	}
+}

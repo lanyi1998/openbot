@@ -243,10 +243,13 @@ func (p *Plugin) Send(ctx context.Context, state, route, id, content string) err
 }
 
 func (p *Plugin) sendItem(ctx context.Context, s session, route, id string, item map[string]any) error {
-	_, err := p.call(ctx, s, "sendmessage", map[string]any{"msg": map[string]any{
+	msg := map[string]any{
 		"from_user_id": "", "to_user_id": s.Owner, "client_id": "openbot-" + id,
-		"message_type": 2, "message_state": 2, "context_token": route,
-		"item_list": []any{item},
-	}})
+		"message_type": 2, "message_state": 2, "item_list": []any{item},
+	}
+	if route != "" {
+		msg["context_token"] = route
+	}
+	_, err := p.call(ctx, s, "sendmessage", map[string]any{"msg": msg})
 	return err
 }

@@ -62,7 +62,7 @@ func (m *Manager) Run(ctx context.Context) {
 }
 
 func (m *Manager) expire(id string) {
-	m.db.Model(&models.ChannelBinding{}).Where("id = ? AND status = ?", id, "connected").Updates(map[string]any{"status": "expired", "secret": "", "cursor": ""})
+	m.db.Model(&models.ChannelBinding{}).Where("id = ? AND status = ?", id, "connected").Updates(map[string]any{"status": "expired", "secret": "", "cursor": "", "last_route": "", "last_event": ""})
 }
 
 func wait(ctx context.Context, d time.Duration) bool {
@@ -114,36 +114,44 @@ func (m *Manager) deliver(ctx context.Context, b models.ChannelBinding, p Plugin
 }
 
 func (m *Manager) sendNext(ctx context.Context, b models.ChannelBinding, p Plugin, state string) error {
-	var run models.BotRun
-	active := m.db.Model(&models.ChannelBinding{}).Select("id").Where("id = ? AND status = ?", b.ID, "connected")
-	err := m.db.Where("channel_id IN (?) AND delivery_at IS NOT NULL", active).Order("finished_at,id").Limit(1).Find(&run).Error
-	if err != nil || run.DeliveryAt == nil {
-		return err
+	var job models.ChannelDelivery
+	active := m.db.Model(&models.ChannelBinding{}).Select("id").Where("id = ? AND user_id = ? AND bot_id = ? AND status = ?", b.ID, b.UserID, b.BotID, "connected")
+	now := time.Now()
+	result := m.db.Where("channel_id IN (?) AND delivery_at <= ?", active, now).Order("created_at,run_id").Limit(1).Find(&job)
+	if result.Error != nil || result.RowsAffected == 0 {
+		return result.Error
 	}
-	if time.Now().Before(*run.DeliveryAt) || run.ChannelEvent == nil {
-		return nil
-	}
-	// Lease the reply before network I/O. A crashed sender can be retried with the same client ID.
-	lease := time.Now().Add(2 * time.Minute)
-	claim := m.db.Model(&models.BotRun{}).Where("id = ? AND channel_id IN (?) AND delivery_at <= ?", run.ID, active, time.Now()).Update("delivery_at", lease)
+	// Lease this destination only. All retries keep the original client ID.
+	claim := m.db.Model(&job).Where("channel_id IN (?) AND delivery_at <= ?", active, now).Update("delivery_at", now.Add(2*time.Minute))
 	if claim.Error != nil || claim.RowsAffected != 1 {
 		return claim.Error
 	}
-	route, err := credentials.Decrypt(m.key, "route:"+*run.ChannelEvent, run.ChannelRoute)
+	// An unsolicited delivery uses the latest owner route for this login.
+	// A conversational reply always uses its own event, even after newer input.
+	var current models.ChannelBinding
+	result = m.db.Select("last_event", "last_route").Where("id IN (?)", active).Limit(1).Find(&current)
+	if result.Error != nil || result.RowsAffected == 0 {
+		return result.Error
+	}
+	event, route := job.ChannelEvent, job.ChannelRoute
+	if event == "" {
+		event, route = current.LastEvent, current.LastRoute
+	}
+	var err error
+	if route != "" {
+		route, err = credentials.Decrypt(m.key, "route:"+event, route)
+	}
 	if err == nil {
-		err = m.sendReply(ctx, p, state, route, &run)
+		err = m.sendReply(ctx, p, state, route, &job)
 	}
-	update := map[string]any{"delivery_at": nil, "channel_reply": "", "channel_route": ""}
-	if err != nil {
-		attempts := run.DeliveryAttempts + 1
-		update = map[string]any{"delivery_attempts": attempts, "delivery_at": time.Now().Add(time.Second << attempts)}
-		if attempts >= 5 || errors.Is(err, ErrExpired) {
-			update["delivery_at"] = nil
-			update["channel_route"] = ""
-			update["channel_reply"] = ""
+	if err == nil || job.DeliveryAttempts >= 4 || errors.Is(err, ErrExpired) {
+		if dbErr := m.db.Delete(&job).Error; dbErr != nil {
+			return dbErr
 		}
+		return err
 	}
-	if dbErr := m.db.Model(&models.BotRun{}).Where("id = ? AND delivery_at IS NOT NULL", run.ID).Updates(update).Error; dbErr != nil {
+	attempts := job.DeliveryAttempts + 1
+	if dbErr := m.db.Model(&job).Updates(map[string]any{"delivery_attempts": attempts, "delivery_at": time.Now().Add(time.Second << attempts)}).Error; dbErr != nil {
 		return dbErr
 	}
 	return err

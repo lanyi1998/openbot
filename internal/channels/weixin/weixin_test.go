@@ -120,3 +120,21 @@ func TestVoiceTranscript(t *testing.T) {
 		t.Fatal(events[1])
 	}
 }
+
+func TestProactiveMessageWithoutHistory(t *testing.T) {
+	p := New()
+	p.client.Transport = transport(func(r *http.Request) (*http.Response, error) {
+		var body struct{ Msg map[string]any }
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		if _, present := body.Msg["context_token"]; present || body.Msg["to_user_id"] != "owner" || body.Msg["client_id"] != "openbot-scheduled" {
+			t.Fatal("invalid proactive target", body)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"ret":0}`))}, nil
+	})
+	state, _ := json.Marshal(session{Base: origin, Owner: "owner", Token: "token"})
+	if err := p.Send(context.Background(), string(state), "", "scheduled", "report"); err != nil {
+		t.Fatal(err)
+	}
+}

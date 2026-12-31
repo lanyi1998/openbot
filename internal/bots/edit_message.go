@@ -68,6 +68,9 @@ func (s Store) EditAndResend(user uint64, botID string, messageID uint64, conten
 			}
 		}
 		if len(runIDs) > 0 {
+			if err := tx.Where("user_id = ? AND bot_id = ? AND run_id IN ?", user, botID, runIDs).Delete(&models.ChannelDelivery{}).Error; err != nil {
+				return err
+			}
 			if err := tx.Where("user_id = ? AND bot_id = ? AND run_id IN ?", user, botID, runIDs).Delete(&models.BotToolEvent{}).Error; err != nil {
 				return err
 			}

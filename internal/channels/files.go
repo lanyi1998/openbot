@@ -122,7 +122,7 @@ func (m *Manager) saveFiles(ctx context.Context, b models.ChannelBinding, files 
 	return items, nil
 }
 
-func (m *Manager) sendReply(ctx context.Context, p Plugin, state, route string, run *models.BotRun) error {
+func (m *Manager) sendReply(ctx context.Context, p Plugin, state, route string, run *models.ChannelDelivery) error {
 	files, err := (bots.Store{DB: m.db}).ChannelReplies(*run)
 	if err != nil {
 		return err
@@ -148,13 +148,13 @@ func (m *Manager) sendReply(ctx context.Context, p Plugin, state, route string, 
 			return err
 		}
 		sendCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
-		err = sender.SendFile(sendCtx, state, route, run.ID+"-"+item.ID, item.Name, item.ContentType, data)
+		err = sender.SendFile(sendCtx, state, route, run.RunID+"-"+item.ID, item.Name, item.ContentType, data)
 		cancel()
 		if err != nil {
 			return err
 		}
 		// Checkpoint each successful item before attempting the next one.
-		next := m.db.Model(&models.BotRun{}).Where("id = ? AND delivery_at IS NOT NULL", run.ID).Updates(map[string]any{"delivery_part": i + 1, "delivery_attempts": 0, "delivery_at": time.Now().Add(2 * time.Minute)})
+		next := m.db.Model(run).Updates(map[string]any{"delivery_part": i + 1, "delivery_attempts": 0, "delivery_at": time.Now().Add(2 * time.Minute)})
 		if next.Error != nil || next.RowsAffected != 1 {
 			return next.Error
 		}
@@ -166,5 +166,5 @@ func (m *Manager) sendReply(ctx context.Context, p Plugin, state, route string, 
 	}
 	sendCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	return p.Send(sendCtx, state, route, run.ID, run.ChannelReply)
+	return p.Send(sendCtx, state, route, run.RunID, run.ChannelReply)
 }

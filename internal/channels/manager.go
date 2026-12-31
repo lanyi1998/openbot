@@ -37,7 +37,8 @@ type Message struct {
 
 // A Plugin is shared by all bindings of one kind. Login advances an
 // encrypted challenge until it returns an Account. Receive must emit only
-// authorized owner messages and honor cancellation. Send may be retried
+// authorized owner messages and honor cancellation. A scheduled result can have an empty route before the first owner message.
+// Send may be retried
 // with the same ID and must never fall back to a different conversation.
 type Plugin interface {
 	Name() string
@@ -118,7 +119,10 @@ func (m *Manager) Change(ctx context.Context, user uint64, bot, kind, id, action
 				if err := tx.Delete(&row).Error; err != nil {
 					return err
 				}
-				return tx.Model(&models.BotRun{}).Where("channel_id = ?", row.ID).Updates(map[string]any{"delivery_at": nil, "channel_route": "", "channel_reply": ""}).Error
+				if err := tx.Where("channel_id = ?", row.ID).Delete(&models.ChannelDelivery{}).Error; err != nil {
+					return err
+				}
+				return tx.Model(&models.BotRun{}).Where("channel_id = ?", row.ID).Update("channel_route", "").Error
 			})
 		case "pause", "resume":
 			from, to := "connected", "paused"
@@ -221,7 +225,12 @@ func (m *Manager) accept(ctx context.Context, b models.ChannelBinding, events []
 				return err
 			}
 		}
-		return tx.Model(&current).Update("cursor", cursor).Error
+		updates := map[string]any{"cursor": cursor}
+		if len(inputs) > 0 {
+			last := inputs[len(inputs)-1]
+			updates["last_event"], updates["last_route"] = last.Event, last.Route
+		}
+		return tx.Model(&current).Updates(updates).Error
 	})
 	if err != nil {
 		cleanup()
