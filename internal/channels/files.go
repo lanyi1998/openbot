@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -84,6 +85,9 @@ func downloadFile(ctx context.Context, file Attachment) ([]byte, error) {
 		if err == nil || errors.Is(err, attachments.ErrInvalid) || errors.Is(err, ErrExpired) {
 			return data, err
 		}
+		if retryDelay(err, 0) > 0 {
+			return nil, err
+		}
 		if attempt < 2 && !wait(ctx, time.Second<<attempt) {
 			return nil, ctx.Err()
 		}
@@ -153,18 +157,39 @@ func (m *Manager) sendReply(ctx context.Context, p Plugin, state, route string, 
 		if err != nil {
 			return err
 		}
-		// Checkpoint each successful item before attempting the next one.
-		next := m.db.Model(run).Updates(map[string]any{"delivery_part": i + 1, "delivery_attempts": 0, "delivery_at": time.Now().Add(2 * time.Minute)})
-		if next.Error != nil || next.RowsAffected != 1 {
-			return next.Error
+		if ok, err := m.advance(run); err != nil || !ok {
+			return err
 		}
-		run.DeliveryPart = i + 1
-		run.DeliveryAttempts = 0
 	}
 	if strings.TrimSpace(run.ChannelReply) == "" {
 		return nil
 	}
-	sendCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	return p.Send(sendCtx, state, route, run.RunID, run.ChannelReply)
+	parts := []string{run.ChannelReply}
+	if splitter, ok := p.(TextSplitter); ok {
+		parts = splitter.SplitText(run.ChannelReply)
+	}
+	for i := max(0, run.DeliveryPart-len(files)); i < len(parts); i++ {
+		id := run.RunID
+		if len(parts) > 1 {
+			id += "-" + strconv.Itoa(i)
+		}
+		sendCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		err = p.Send(sendCtx, state, route, id, parts[i])
+		cancel()
+		if err != nil {
+			return err
+		}
+		if i+1 < len(parts) {
+			if ok, err := m.advance(run); err != nil || !ok {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// Checkpoint each successful item before attempting the next one.
+func (m *Manager) advance(run *models.ChannelDelivery) (bool, error) {
+	next := m.db.Model(run).Updates(map[string]any{"delivery_part": run.DeliveryPart + 1, "delivery_attempts": 0, "delivery_at": time.Now().Add(2 * time.Minute)})
+	return next.RowsAffected == 1, next.Error
 }

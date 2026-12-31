@@ -33,6 +33,18 @@ func New() *Plugin {
 
 func (*Plugin) Name() string { return "微信" }
 
+func (*Plugin) BindingStep(status, _ string) channels.BindingStep {
+	switch status {
+	case "off", "expired":
+		return channels.BindingStep{Action: "扫码绑定"}
+	case "waiting", "scanned":
+		return channels.BindingStep{Poll: true, Help: "请仅用本人账号扫码。绑定后可访问此 Bot 的对话、文件和工具。"}
+	case "verify":
+		return channels.BindingStep{Input: "digits", Label: "验证码", Action: "确认"}
+	}
+	return channels.BindingStep{}
+}
+
 type session struct {
 	Base  string
 	QR    string

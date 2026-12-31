@@ -7,6 +7,7 @@ import (
 
 	"project/internal/bots"
 	"project/internal/channels"
+	"project/internal/channels/telegram"
 	"project/internal/channels/weixin"
 	"project/internal/config"
 	"project/internal/controllers"
@@ -73,7 +74,7 @@ func Run() {
 	scheduler.MCP = &mcpregistry.Registry{DB: database.GetDB(), MasterKey: cfg.Jwt.Secret}
 	scheduler.Start()
 	defer scheduler.Close()
-	manager := channels.New(database.GetDB(), cfg.Jwt.Secret, scheduler.Wake, scheduler.Files, map[string]channels.Plugin{"weixin": weixin.New()})
+	manager := channels.New(database.GetDB(), cfg.Jwt.Secret, scheduler.Wake, scheduler.Files, map[string]channels.Plugin{"weixin": weixin.New(), "telegram": telegram.New()})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { defer close(done); manager.Run(ctx) }()

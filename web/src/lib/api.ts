@@ -12,8 +12,19 @@ export interface BotChannel {
   kind: string
   name: string
   id: string
-  status: 'off' | 'waiting' | 'scanned' | 'verify' | 'connected' | 'expired' | 'paused'
+  status: 'off' | 'waiting' | 'scanned' | 'verify' | 'confirm' | 'connected' | 'expired' | 'paused'
   qr?: string
+  error?: string
+  step: {
+    input?: 'secret' | 'digits' | 'confirm' | 'text'
+    label?: string
+    action?: string
+    help?: string
+    detail?: string
+    link?: string
+    linkLabel?: string
+    poll?: boolean
+  }
 }
 
 export interface Run {

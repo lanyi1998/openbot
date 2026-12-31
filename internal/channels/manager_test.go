@@ -205,3 +205,93 @@ func TestChannelLifecycle(t *testing.T) {
 		t.Fatal("credential retained")
 	}
 }
+
+type chunkPlugin struct {
+	fakePlugin
+	calls []string
+}
+
+func (*chunkPlugin) SplitText(content string) []string { return strings.Split(content, "|") }
+
+func (p *chunkPlugin) Send(_ context.Context, _, _, id, text string) error {
+	p.calls = append(p.calls, id+":"+text)
+	if len(p.calls) == 2 {
+		return &RetryAfter{Delay: time.Minute}
+	}
+	return nil
+}
+
+func TestMultipartTextRetry(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(err)
+	sql, err := db.DB()
+	check(err)
+	defer sql.Close()
+	sql.SetMaxOpenConns(1)
+	check(db.AutoMigrate(&models.ChannelBinding{}, &models.ChannelDelivery{}, &models.BotMessage{}, &models.BotAttachment{}))
+	b := models.ChannelBinding{ID: "bound", Kind: "test", UserID: 1, BotID: "bot", Status: "connected"}
+	check(db.Create(&b).Error)
+	job := models.ChannelDelivery{ChannelID: b.ID, RunID: "run", UserID: 1, BotID: b.BotID, ChannelReply: "one|two|three", DeliveryAt: time.Now()}
+	check(db.Create(&job).Error)
+	p := &chunkPlugin{}
+	m := New(db, "key", func() {}, attachments.Service{}, map[string]Plugin{"test": p})
+	ctx := context.Background()
+	start := time.Now()
+	var retry *RetryAfter
+	if err = m.sendNext(ctx, b, p, "state"); !errors.As(err, &retry) {
+		t.Fatal("not rate limited", err)
+	}
+	check(db.First(&job).Error)
+	if job.DeliveryPart != 1 || job.DeliveryAt.Before(start.Add(time.Minute)) {
+		t.Fatal("missing retry checkpoint", job)
+	}
+	check(m.sendNext(ctx, b, p, "state"))
+	check(db.Model(&job).Update("delivery_at", time.Now().Add(-time.Second)).Error)
+	check(m.sendNext(ctx, b, p, "state"))
+	if strings.Join(p.calls, ",") != "run-0:one,run-1:two,run-1:two,run-2:three" {
+		t.Fatal(p.calls)
+	}
+}
+
+func TestPendingCredentialsExpire(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sql, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sql.Close()
+	if err = db.AutoMigrate(&models.ChannelBinding{}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	old := now.Add(-time.Minute)
+	fresh := now.Add(time.Minute)
+	first, second := "first", "second"
+	records := []models.ChannelBinding{
+		{ID: "expired", BotID: "first", Kind: "test", Status: "confirm", ExpiresAt: &old, Secret: "pending", Account: &first},
+		{ID: "waiting", BotID: "second", Kind: "test", Status: "waiting", ExpiresAt: &fresh, Secret: "pending", Account: &second},
+		{ID: "live", BotID: "third", Kind: "test", Status: "connected", Secret: "session"},
+	}
+	if err = db.Create(&records).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err = expireChallenges(db, now); err != nil {
+		t.Fatal(err)
+	}
+	var rows []models.ChannelBinding
+	if err = db.Order("id").Find(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 3 || rows[0].Secret != "" || rows[0].Account != nil || rows[0].Status != "expired" || rows[1].Secret != "session" || rows[2].Secret != "pending" {
+		t.Fatal("incorrect challenge cleanup")
+	}
+}

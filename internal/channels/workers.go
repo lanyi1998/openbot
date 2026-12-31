@@ -22,7 +22,13 @@ func (m *Manager) Run(ctx context.Context) {
 	}()
 	tick := time.NewTicker(2 * time.Second)
 	defer tick.Stop()
+	var nextCleanup time.Time
 	for {
+		if now := time.Now(); !now.Before(nextCleanup) {
+			if err := expireChallenges(m.db, now); err == nil {
+				nextCleanup = now.Add(time.Minute)
+			}
+		}
 		var bindings []models.ChannelBinding
 		activeBots := m.db.Model(&models.Bot{}).Select("id").Where("deleting = ?", false)
 		if err := m.db.Where("status = ? AND bot_id IN (?)", "connected", activeBots).Find(&bindings).Error; err == nil {
@@ -65,6 +71,19 @@ func (m *Manager) expire(id string) {
 	m.db.Model(&models.ChannelBinding{}).Where("id = ? AND status = ?", id, "connected").Updates(map[string]any{"status": "expired", "secret": "", "cursor": "", "last_route": "", "last_event": ""})
 }
 
+// RetryAfter is the minimum delay returned by a rate-limited provider.
+type RetryAfter struct{ Delay time.Duration }
+
+func (*RetryAfter) Error() string { return "channel rate limited" }
+
+func retryDelay(err error, defaultDelay time.Duration) time.Duration {
+	var limited *RetryAfter
+	if errors.As(err, &limited) {
+		return max(defaultDelay, limited.Delay)
+	}
+	return defaultDelay
+}
+
 func wait(ctx context.Context, d time.Duration) bool {
 	select {
 	case <-ctx.Done():
@@ -99,14 +118,22 @@ func (m *Manager) receive(ctx context.Context, b models.ChannelBinding, p Plugin
 				continue
 			}
 		}
-		wait(ctx, delay)
+		if errors.Is(err, ErrExpired) {
+			m.expire(b.ID)
+			return
+		}
+		wait(ctx, retryDelay(err, delay))
 		delay = min(60*time.Second, delay*2)
 	}
 }
 
 func (m *Manager) deliver(ctx context.Context, b models.ChannelBinding, p Plugin, state string) {
 	for wait(ctx, 2*time.Second) {
-		if err := m.sendNext(ctx, b, p, state); errors.Is(err, ErrExpired) {
+		err := m.sendNext(ctx, b, p, state)
+		if d := retryDelay(err, 0); d > 0 {
+			wait(ctx, d)
+		}
+		if errors.Is(err, ErrExpired) {
 			m.expire(b.ID)
 			return
 		}
@@ -151,7 +178,7 @@ func (m *Manager) sendNext(ctx context.Context, b models.ChannelBinding, p Plugi
 		return err
 	}
 	attempts := job.DeliveryAttempts + 1
-	if dbErr := m.db.Model(&job).Updates(map[string]any{"delivery_attempts": attempts, "delivery_at": time.Now().Add(time.Second << attempts)}).Error; dbErr != nil {
+	if dbErr := m.db.Model(&job).Updates(map[string]any{"delivery_attempts": attempts, "delivery_at": time.Now().Add(retryDelay(err, time.Second<<attempts))}).Error; dbErr != nil {
 		return dbErr
 	}
 	return err
